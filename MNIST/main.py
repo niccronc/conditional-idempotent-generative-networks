@@ -156,8 +156,10 @@ def build_trainer(args, logging_timestamp: Optional[int] = None) -> Trainer:
             monitor="val/loss",
             mode="min",
             dirpath=str(ckpt_dir),
-            filename="{epoch}_best_checkpoint",
+            filename="best_checkpoint",
+            save_top_k=1,
             save_last=True,
+            enable_version_counter=False,
             every_n_epochs=1,
             verbose=True,
         )
