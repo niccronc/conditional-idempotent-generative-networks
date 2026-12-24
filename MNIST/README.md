@@ -33,3 +33,13 @@ python main.py -c channel -ld 64 -id 128 -ed 5 -lr 1e-3 -b 128 -e 50 -w 4 -d --n
 # Unconditional vanilla IGN baseline (architecture-matched to channel_large)
 python main.py -c none -ld 64 -id 128 -lr 1e-3 -b 128 -e 50 -w 4 -d
 ```
+
+### Evaluation (In-Memory FID & Dense Grids)
+`evaluate.py` computes `FID_64`, `FID_192`, and `FID_768` directly in memory via `pytorch-fid` (no 20k temporary image files written to disk) and exports publication-ready dense grids (`5×5` for vanilla IGN, `5×10` for CIGN):
+```bash
+# Evaluate a trained vanilla IGN checkpoint (overall 10k FID + 5x5 grid)
+python evaluate.py --ckpt checkpoints_vanilla_ign/<ts>/last.ckpt -c none -ld 64 -id 128 -d --out-dir eval_outputs/vanilla_large
+
+# Evaluate a trained CIGN checkpoint (overall FID + per-class WCFID mean/min/max + 5x10 grid)
+python evaluate.py --ckpt checkpoints_with_channel_conditioning/<ts>/epoch=24_best_checkpoint.ckpt -c channel -ld 64 -id 128 -ed 5 -d --out-dir eval_outputs/channel_large
+```

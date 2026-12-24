@@ -14,6 +14,7 @@ __pycache__/
 /MNIST/channel_conditioning/
 /MNIST/filter_conditioning/
 /MNIST/vanilla_ign/
+/MNIST/eval_outputs/
 /checkpoints*/
 /outputs/
 *.ckpt
