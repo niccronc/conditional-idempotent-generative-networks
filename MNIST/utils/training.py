@@ -1,0 +1,100 @@
+"""Shared training utilities for CIGN and vanilla IGN Lightning modules."""
+
+from typing import Optional, Sequence, Tuple
+
+import torch
+import torch.nn as nn
+
+
+def freeze_model(model: nn.Module) -> nn.Module:
+    """Disable gradient tracking on all parameters of ``model`` in-place."""
+    for param in model.parameters():
+        param.requires_grad_(False)
+    return model
+
+
+@torch.no_grad()
+def sync_frozen_model(src: nn.Module, dst: nn.Module) -> None:
+    """Copy parameters and buffers from ``src`` into ``dst`` in-place.
+
+    Avoids the Python dictionary allocation and key-validation overhead of
+    ``dst.load_state_dict(src.state_dict())`` on every optimization step while
+    keeping ``dst`` parameters frozen (``requires_grad=False``).
+    """
+    for p_dst, p_src in zip(dst.parameters(), src.parameters()):
+        p_dst.copy_(p_src)
+    for b_dst, b_src in zip(dst.buffers(), src.buffers()):
+        b_dst.copy_(b_src)
+
+
+def sample_prior(
+    shape: Sequence[int],
+    device: torch.device,
+    dtype: torch.dtype = torch.float32,
+    clamp_range: Optional[Tuple[float, float]] = (-1.0, 1.0),
+) -> torch.Tensor:
+    """Sample standard Gaussian noise directly on ``device``.
+
+    Args:
+        shape: Output tensor shape, e.g. ``(B, C, H, W)``.
+        device: Target device.
+        dtype: Target floating-point dtype.
+        clamp_range: Optional ``(min, max)`` tuple to clamp sampled noise
+            (defaults to ``(-1.0, 1.0)`` to match the paper's preprocessing).
+
+    Returns:
+        Sampled noise tensor of shape ``shape`` on ``device``.
+    """
+    z = torch.randn(tuple(shape), device=device, dtype=dtype)
+    if clamp_range is not None:
+        z = z.clamp(min=clamp_range[0], max=clamp_range[1])
+    return z
+
+
+def create_mismatched_pairs(
+    batch_x: torch.Tensor,
+    batch_y: torch.Tensor,
+    num_classes: int = 10,
+    num_mismatches: Optional[int] = None,
+) -> Tuple[torch.Tensor, torch.Tensor]:
+    """Create mismatched ``(x, y_hat)`` pairs with ``y_hat != y`` directly on device.
+
+    Args:
+        batch_x: Input batch of shape ``(B, ...)``.
+        batch_y: True integer labels of shape ``(B,)`` in ``[0, num_classes - 1]``.
+        num_classes: Total number of discrete classes ``K >= 2``.
+        num_mismatches: Number of distinct mismatched labels ``m`` per sample.
+            Defaults to ``num_classes - 1`` (all other labels, matching the
+            original 1:1:(K-1) batch ratio). Passing a smaller ``m`` (e.g. 1 or 2)
+            samples ``m`` distinct non-matching labels uniformly without replacement.
+
+    Returns:
+        Tuple ``(x_mismatched, y_mismatched)`` of shapes ``(m * B, ...)`` and ``(m * B,)``.
+    """
+    if num_classes < 2:
+        raise ValueError(f"num_classes must be >= 2, got {num_classes}.")
+
+    m = num_classes - 1 if num_mismatches is None else num_mismatches
+    if not (1 <= m <= num_classes - 1):
+        raise ValueError(
+            f"num_mismatches must be in [1, {num_classes - 1}], got {m}."
+        )
+
+    batch_size = batch_x.size(0)
+    device = batch_x.device
+    labels = batch_y.to(device=device, dtype=torch.long)
+
+    x_new = batch_x.repeat_interleave(m, dim=0)
+
+    if m == num_classes - 1:
+        offsets = torch.arange(1, num_classes, device=device, dtype=torch.long)
+        y_new = ((labels.unsqueeze(1) + offsets.unsqueeze(0)) % num_classes).reshape(-1)
+    elif m == 1:
+        offsets = torch.randint(1, num_classes, (batch_size,), device=device, dtype=torch.long)
+        y_new = (labels + offsets) % num_classes
+    else:
+        scores = torch.rand((batch_size, num_classes - 1), device=device)
+        offsets = scores.topk(m, dim=1).indices + 1
+        y_new = ((labels.unsqueeze(1) + offsets) % num_classes).reshape(-1)
+
+    return x_new, y_new
