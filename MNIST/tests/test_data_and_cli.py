@@ -178,3 +178,52 @@ def test_cli_parser_model_init_and_trainer_builder(tmp_path):
     assert any(isinstance(cb, SampleGridCallback) for cb in trainer.callbacks)
     assert resolve_precision("32-true") == "32-true"
     assert resolve_precision("auto") in {"16-mixed", "32-true"}
+
+
+def test_model_checkpoint_uses_static_best_filename_without_version_suffix(tmp_path):
+    class _DecreasingValLossModule(pl.LightningModule):
+        def __init__(self):
+            super().__init__()
+            self.w = nn.Parameter(torch.zeros(1))
+
+        def training_step(self, batch, batch_idx):
+            return (self.w - 1.0).pow(2).mean()
+
+        def validation_step(self, batch, batch_idx):
+            # Strictly decreasing val/loss each epoch to force multiple best overwrites
+            self.log("val/loss", 10.0 - float(self.current_epoch))
+
+        def configure_optimizers(self):
+            return torch.optim.SGD(self.parameters(), lr=0.1)
+
+    args = train_main.argument_parser(
+        [
+            "-c",
+            "none",
+            "-e",
+            "3",
+            "--out-dir",
+            str(tmp_path),
+            "--sample-every-n-epochs",
+            "0",
+        ]
+    )
+    built = train_main.build_trainer(args, logging_timestamp=42)
+    ckpt_cb = built.checkpoint_callback
+    assert ckpt_cb.filename == "best_checkpoint"
+    assert ckpt_cb.save_top_k == 1
+
+    loader = DataLoader(TensorDataset(torch.zeros(4, 1)), batch_size=4)
+    trainer = pl.Trainer(
+        accelerator="cpu",
+        devices=1,
+        max_epochs=3,
+        logger=False,
+        enable_model_summary=False,
+        enable_progress_bar=False,
+        callbacks=[ckpt_cb],
+    )
+    trainer.fit(_DecreasingValLossModule(), loader, loader)
+
+    ckpt_files = sorted(p.name for p in (tmp_path / "checkpoints_vanilla_ign" / "42").glob("*.ckpt"))
+    assert ckpt_files == ["best_checkpoint.ckpt", "last.ckpt"]
