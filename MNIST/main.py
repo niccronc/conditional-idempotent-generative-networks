@@ -13,10 +13,12 @@ import torch
 
 from CIGN_channel.model_with_channel_conditioning import CIGNWithChannelConditioning
 from CIGN_filter.model_with_filter_conditioning import CIGNWithFilterConditioning
+from IGN_vanilla.model import VanillaIGN
 from idempotent_networks import IdempotentNetworkWithConditioning
 from utils.data import create_mnist_dataloaders
 from utils.training import resolve_precision
 from utils.visualization import SampleGridCallback
+from vanilla_ign import VanillaIdempotentNetwork
 
 
 def argument_parser(argv: Optional[Sequence[str]] = None):
@@ -35,8 +37,8 @@ def argument_parser(argv: Optional[Sequence[str]] = None):
         "-c",
         "--conditioning",
         type=str,
-        choices=["channel", "filter"],
-        help="Conditioning approach",
+        choices=["channel", "filter", "none"],
+        help="Conditioning approach ('none' trains an unconditional vanilla IGN baseline)",
         default="channel",
     )
     parser.add_argument(
@@ -87,6 +89,22 @@ def load_data(args):
 
 
 def initialize_model(args):
+    if args.conditioning == "none":
+        net = VanillaIGN(
+            data_channels=1,
+            latent_dim=args.latent_dim,
+            intermediate_dim=args.intermediate_dim,
+        )
+        return VanillaIdempotentNetwork(
+            model=net,
+            lr=args.learning_rate,
+            lrec_w=args.lrec_w,
+            lidem_w=args.lidem_noise_w,
+            ltight_w=args.ltight_noise_w,
+            clamp_prior=not args.no_clamp_prior,
+            image_shape=(1, args.image_size, args.image_size),
+        )
+
     prior = torch.distributions.Normal(
         torch.zeros(1, args.image_size, args.image_size),
         torch.ones(1, args.image_size, args.image_size),
@@ -122,8 +140,16 @@ def initialize_model(args):
 def build_trainer(args, logging_timestamp: Optional[int] = None) -> Trainer:
     ts = int(time()) if logging_timestamp is None else logging_timestamp
     base_dir = Path(args.out_dir)
-    ckpt_dir = base_dir / f"checkpoints_with_{args.conditioning}_conditioning" / str(ts)
-    log_dir = base_dir / f"{args.conditioning}_conditioning" / str(ts)
+    is_conditional = args.conditioning != "none"
+
+    if is_conditional:
+        ckpt_dir = base_dir / f"checkpoints_with_{args.conditioning}_conditioning" / str(ts)
+        log_dir = base_dir / f"{args.conditioning}_conditioning" / str(ts)
+        run_name = f"CIGN_with_{args.conditioning}_conditioning_{ts}"
+    else:
+        ckpt_dir = base_dir / "checkpoints_vanilla_ign" / str(ts)
+        log_dir = base_dir / "vanilla_ign" / str(ts)
+        run_name = f"IGN_vanilla_{ts}"
 
     callbacks = [
         ModelCheckpoint(
@@ -142,9 +168,10 @@ def build_trainer(args, logging_timestamp: Optional[int] = None) -> Trainer:
             SampleGridCallback(
                 output_dir=log_dir / "samples",
                 every_n_epochs=args.sample_every_n_epochs,
-                conditional=True,
+                conditional=is_conditional,
                 num_classes=10,
                 samples_per_class=5,
+                n_samples=25,
                 clamp_range=None if args.no_clamp_prior else (-1.0, 1.0),
             )
         )
@@ -154,10 +181,7 @@ def build_trainer(args, logging_timestamp: Optional[int] = None) -> Trainer:
         accelerator="auto",
         precision=resolve_precision(args.precision),
         max_epochs=args.num_epochs,
-        logger=TensorBoardLogger(
-            str(log_dir),
-            name=f"CIGN_with_{args.conditioning}_conditioning_{ts}",
-        ),
+        logger=TensorBoardLogger(str(log_dir), name=run_name),
         callbacks=callbacks,
     )
 
