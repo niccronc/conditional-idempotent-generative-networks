@@ -6,6 +6,13 @@ import torch
 import torch.nn as nn
 
 
+def resolve_precision(precision: Optional[str] = "auto") -> str:
+    """Resolve Trainer precision string (defaults to ``16-mixed`` on CUDA)."""
+    if precision is None or precision == "auto":
+        return "16-mixed" if torch.cuda.is_available() else "32-true"
+    return precision
+
+
 def freeze_model(model: nn.Module) -> nn.Module:
     """Disable gradient tracking on all parameters of ``model`` in-place."""
     for param in model.parameters():

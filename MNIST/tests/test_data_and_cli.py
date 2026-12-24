@@ -1,0 +1,180 @@
+"""Tests for picklable MNIST transforms, dense grid visualization, and main.py CLI."""
+
+import pickle
+
+from PIL import Image
+import pytest
+import pytorch_lightning as pl
+import torch
+import torch.nn as nn
+from torch.utils.data import DataLoader, TensorDataset
+
+from CIGN_channel.model_with_channel_conditioning import CIGNWithChannelConditioning
+from CIGN_filter.model_with_filter_conditioning import CIGNWithFilterConditioning
+from idempotent_networks import IdempotentNetworkWithConditioning
+import main as train_main
+from utils.data import AddGaussianNoise, RescaleToMinusOneOne, build_mnist_transforms
+from utils.training import resolve_precision
+from utils.visualization import SampleGridCallback, save_image_grid
+
+
+def test_transforms_are_picklable_and_bounded():
+    train_tf, val_tf = build_mnist_transforms(noise_std=0.15)
+    train_tf_roundtrip = pickle.loads(pickle.dumps(train_tf))
+    val_tf_roundtrip = pickle.loads(pickle.dumps(val_tf))
+
+    rescale = pickle.loads(pickle.dumps(RescaleToMinusOneOne()))
+    noise = pickle.loads(pickle.dumps(AddGaussianNoise(std=0.15)))
+
+    zeros = torch.zeros(1, 28, 28)
+    ones = torch.ones(1, 28, 28)
+    assert torch.allclose(rescale(zeros), torch.full_like(zeros, -1.0))
+    assert torch.allclose(rescale(ones), torch.full_like(ones, 1.0))
+
+    noisy = noise(torch.zeros(4, 1, 28, 28))
+    assert noisy.min().item() >= -1.0
+    assert noisy.max().item() <= 1.0
+    assert train_tf_roundtrip is not None and val_tf_roundtrip is not None
+
+
+@pytest.mark.parametrize(
+    ("num_images", "nrow", "expected_rows"),
+    [(25, 5, 5), (50, 10, 5)],
+)
+def test_save_image_grid_writes_dense_png_with_expected_dimensions(
+    tmp_path, num_images, nrow, expected_rows
+):
+    images = torch.rand(num_images, 1, 28, 28) * 2.0 - 1.0
+    padding = 2
+    out_path = save_image_grid(
+        images, tmp_path / "grids" / "grid.png", nrow=nrow, padding=padding
+    )
+    assert out_path.exists()
+    with Image.open(out_path) as img:
+        expected_w = nrow * 28 + (nrow + 1) * padding
+        expected_h = expected_rows * 28 + (expected_rows + 1) * padding
+        assert img.size == (expected_w, expected_h)
+
+
+def test_sample_grid_callback_conditional_during_training(tmp_path):
+    pl.seed_everything(0)
+    images = torch.rand(8, 1, 28, 28) * 2.0 - 1.0
+    labels = torch.arange(8) % 10
+    loader = DataLoader(TensorDataset(images, labels), batch_size=4)
+
+    net = CIGNWithChannelConditioning(
+        data_channels=1, latent_dim=8, intermediate_dim=16, embedding_dim=5
+    )
+    module = IdempotentNetworkWithConditioning(prior=None, model=net, num_mismatches=1)
+    cb = SampleGridCallback(
+        output_dir=tmp_path / "cond_samples",
+        every_n_epochs=1,
+        conditional=True,
+        num_classes=10,
+        samples_per_class=2,
+    )
+
+    trainer = pl.Trainer(
+        accelerator="cpu",
+        devices=1,
+        max_epochs=1,
+        limit_train_batches=1,
+        limit_val_batches=0,
+        logger=False,
+        enable_checkpointing=False,
+        enable_model_summary=False,
+        enable_progress_bar=False,
+        callbacks=[cb],
+    )
+    trainer.fit(module, loader)
+
+    saved = tmp_path / "cond_samples" / "samples_epoch_0001.png"
+    assert saved.exists()
+    with Image.open(saved) as img:
+        assert img.size == (10 * 28 + 11 * 2, 2 * 28 + 3 * 2)
+
+
+class _DummyUnconditionalModule(pl.LightningModule):
+    def __init__(self):
+        super().__init__()
+        self.layer = nn.Conv2d(1, 1, kernel_size=1)
+
+    def forward(self, x):
+        return torch.tanh(self.layer(x))
+
+    def training_step(self, batch, batch_idx):
+        x, _ = batch
+        return (self(x) - x).abs().mean()
+
+    def configure_optimizers(self):
+        return torch.optim.Adam(self.parameters(), lr=1e-3)
+
+
+def test_sample_grid_callback_unconditional_during_training(tmp_path):
+    pl.seed_everything(0)
+    images = torch.rand(4, 1, 28, 28) * 2.0 - 1.0
+    labels = torch.zeros(4, dtype=torch.long)
+    loader = DataLoader(TensorDataset(images, labels), batch_size=4)
+
+    module = _DummyUnconditionalModule()
+    cb = SampleGridCallback(
+        output_dir=tmp_path / "uncond_samples",
+        every_n_epochs=1,
+        conditional=False,
+        n_samples=25,
+    )
+
+    trainer = pl.Trainer(
+        accelerator="cpu",
+        devices=1,
+        max_epochs=1,
+        limit_train_batches=1,
+        limit_val_batches=0,
+        logger=False,
+        enable_checkpointing=False,
+        enable_model_summary=False,
+        enable_progress_bar=False,
+        callbacks=[cb],
+    )
+    trainer.fit(module, loader)
+
+    saved = tmp_path / "uncond_samples" / "samples_epoch_0001.png"
+    assert saved.exists()
+    with Image.open(saved) as img:
+        assert img.size == (5 * 28 + 6 * 2, 5 * 28 + 6 * 2)
+
+
+def test_cli_parser_model_init_and_trainer_builder(tmp_path):
+    args = train_main.argument_parser(
+        [
+            "-c",
+            "filter",
+            "-ld",
+            "8",
+            "-id",
+            "16",
+            "-ed",
+            "5",
+            "--lidem-mismatch-w",
+            "8.0",
+            "--num-mismatches",
+            "2",
+            "--no-clamp-prior",
+            "--out-dir",
+            str(tmp_path),
+            "--sample-every-n-epochs",
+            "3",
+        ]
+    )
+    args.image_size = 28
+
+    module = train_main.initialize_model(args)
+    assert isinstance(module.model, CIGNWithFilterConditioning)
+    assert module.lidem_mismatch_w == 8.0
+    assert module.num_mismatches == 2
+    assert module.clamp_range is None
+
+    trainer = train_main.build_trainer(args, logging_timestamp=12345)
+    assert any(isinstance(cb, SampleGridCallback) for cb in trainer.callbacks)
+    assert resolve_precision("32-true") == "32-true"
+    assert resolve_precision("auto") in {"16-mixed", "32-true"}
