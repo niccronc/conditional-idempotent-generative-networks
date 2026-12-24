@@ -4,7 +4,7 @@ This repo provides supporting code to the `Conditional Idempotent Generative Net
 The MNIST folder contains the code needed to train your own CIGN, as follows.
 Clone the repo and move to the MNIST folder.
 ```
-pip install -r requirements.py
+pip install -r requirements.txt
 ```
 
 Then run

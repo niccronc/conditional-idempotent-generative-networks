@@ -1,32 +1,7 @@
 import torch
 import torch.nn as nn
-import torch.nn.functional as F
-        
-def batch_channel_wise_2d_transpose_convolution(image, kernel, stride, padding, bias=None):
-    '''
-    Implements batch-wise and channel-wise transpose cross correlation between:
-    an image of size (B, C, H, W) and
-    a kernel of size (B, C, h, w). In particular, batch and channels are expected to match
-    '''
-    B, C_in, H, W = image.shape
-    b, c_in, h, w = kernel.shape
-    
-    H_out = (H - 1) * stride - 2 * padding + (h - 1) + 1
-    W_out = (W - 1) * stride - 2 * padding + (w - 1) + 1
-    
-    result = F.conv_transpose2d(
-        image.contiguous().view(1, B * C_in, H, W),
-        kernel.contiguous().view(b*c_in, 1, h, w),
-        stride = stride,
-        padding = padding,
-        bias = bias,
-        groups = B * C_in
-        ).reshape(b, c_in, H_out, W_out)
-    
-    #torch.cuda.empty_cache()
-    #gc.collect()
 
-    return result
+from utils.ops import apply_channel_mixer_1x1, batch_channel_wise_2d_transpose_convolution
 
 class GeneratorWithFilterConditioning(nn.Module):
     def __init__(self, 
@@ -34,7 +9,8 @@ class GeneratorWithFilterConditioning(nn.Module):
                  output_channels=1, 
                  latent_dim=64, 
                  embedding_dim=5,
-                 dropout_prob = 0.15
+                 dropout_prob=0.15,
+                 num_classes=10,
                 ):
         super(GeneratorWithFilterConditioning, self).__init__()
         self.input_dim = input_dim
@@ -42,6 +18,7 @@ class GeneratorWithFilterConditioning(nn.Module):
         self.latent_dim = latent_dim
         self.embedding_dim = embedding_dim
         self.dropout_prob = dropout_prob
+        self.num_classes = num_classes
 
         # image layers
         
@@ -73,7 +50,7 @@ class GeneratorWithFilterConditioning(nn.Module):
 
         # labels layers
 
-        self.label_embedder = nn.Embedding(num_embeddings = 10, embedding_dim = self.embedding_dim)
+        self.label_embedder = nn.Embedding(num_embeddings=self.num_classes, embedding_dim=self.embedding_dim)
         self.linear_1 = nn.Linear(self.embedding_dim, self.input_dim * self.kernel_1 * self.kernel_1)
         self.linear_2 = nn.Linear(self.embedding_dim, (self.latent_dim * 8) * self.kernel_2 * self.kernel_2)
         self.linear_3 = nn.Linear(self.embedding_dim, (self.latent_dim * 4) * self.kernel_3 * self.kernel_3)
@@ -105,7 +82,7 @@ class GeneratorWithFilterConditioning(nn.Module):
             padding = 0,
             bias = None
         )
-        output = self.channel_mixer_1(output.permute(0, 2, 3, 1)).permute(0, 3, 1, 2)
+        output = apply_channel_mixer_1x1(output, self.channel_mixer_1)
         output = self.dropout_1(output)
         output = self.activation(output)
 
@@ -118,7 +95,7 @@ class GeneratorWithFilterConditioning(nn.Module):
             padding = 1,
             bias = None
         )
-        output = self.channel_mixer_2(output.permute(0, 2, 3, 1)).permute(0, 3, 1, 2)
+        output = apply_channel_mixer_1x1(output, self.channel_mixer_2)
         output = self.dropout_2(output)
         output = self.activation(output)
 
@@ -131,7 +108,7 @@ class GeneratorWithFilterConditioning(nn.Module):
             padding = 1,
             bias = None
         )
-        output = self.channel_mixer_3(output.permute(0, 2, 3, 1)).permute(0, 3, 1, 2)
+        output = apply_channel_mixer_1x1(output, self.channel_mixer_3)
         output = self.dropout_3(output)
         output = self.activation(output)
 
@@ -144,7 +121,7 @@ class GeneratorWithFilterConditioning(nn.Module):
             padding = 1,
             bias = None
         )
-        output = self.channel_mixer_4(output.permute(0, 2, 3, 1)).permute(0, 3, 1, 2)
+        output = apply_channel_mixer_1x1(output, self.channel_mixer_4)
         output = self.dropout_4(output)
         output = self.activation(output)
 
@@ -157,7 +134,7 @@ class GeneratorWithFilterConditioning(nn.Module):
             padding = 1,
             bias = None
         )
-        output = self.channel_mixer_5(output.permute(0, 2, 3, 1)).permute(0, 3, 1, 2)
+        output = apply_channel_mixer_1x1(output, self.channel_mixer_5)
         output = self.final_activation(output)
 
         # shape is output_channels x 28 x 28
