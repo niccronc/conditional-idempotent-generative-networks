@@ -3,3 +3,4 @@ pytorch-lightning
 torchvision
 tensorboard
 matplotlib
+pytorch-fid
