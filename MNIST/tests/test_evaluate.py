@@ -15,6 +15,7 @@ from IGN_vanilla.model import VanillaIGN
 import evaluate as eval_cli
 from idempotent_networks import IdempotentNetworkWithConditioning
 from utils.metrics import (
+    calculate_frechet_distance,
     compute_multiscale_fid,
     extract_multiscale_activations,
     summarize_per_class_fid,
@@ -222,6 +223,28 @@ def test_evaluate_cign_checkpoint_wcfid_overall_and_grid(tmp_path):
     with Image.open(grid_path) as img:
         assert img.size == (num_classes * 28 + (num_classes + 1) * 2, 5 * 28 + 6 * 2)
     assert "Within-Class FID" in eval_cli.format_metrics_summary(results)
+
+
+def test_calculate_frechet_distance_matches_known_gaussian_and_pytorch_fid():
+    rng = np.random.default_rng(0)
+    a = rng.normal(size=(64, 8))
+    b = rng.normal(loc=0.5, scale=1.2, size=(64, 8))
+    mu1, sigma1 = np.mean(a, axis=0), np.cov(a, rowvar=False)
+    mu2, sigma2 = np.mean(b, axis=0), np.cov(b, rowvar=False)
+
+    val = calculate_frechet_distance(mu1, sigma1, mu2, sigma2)
+    assert val > 0.0
+    assert calculate_frechet_distance(mu1, sigma1, mu1, sigma1) == pytest.approx(0.0, abs=1e-5)
+
+    # Cross-check against pytorch-fid when running on SciPy < 1.18
+    from pytorch_fid.fid_score import calculate_frechet_distance as ref_fid
+
+    try:
+        ref_val = float(ref_fid(mu1, sigma1, mu2, sigma2))
+    except TypeError:
+        pass
+    else:
+        assert val == pytest.approx(ref_val, rel=1e-5, abs=1e-5)
 
 
 def test_evaluate_skip_fid_mode(tmp_path):

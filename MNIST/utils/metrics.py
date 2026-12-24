@@ -3,8 +3,8 @@
 from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
 import numpy as np
-from pytorch_fid.fid_score import calculate_frechet_distance
 from pytorch_fid.inception import InceptionV3
+from scipy import linalg
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
@@ -127,13 +127,53 @@ def compute_activation_stats(activations: np.ndarray) -> Tuple[np.ndarray, np.nd
     return mu, sigma
 
 
+def calculate_frechet_distance(
+    mu1: np.ndarray,
+    sigma1: np.ndarray,
+    mu2: np.ndarray,
+    sigma2: np.ndarray,
+    eps: float = 1e-6,
+) -> float:
+    """Compute Fréchet distance between two Gaussians (SciPy 1.18+ compatible).
+
+    Equivalent to ``pytorch_fid.fid_score.calculate_frechet_distance`` without
+    passing the removed ``disp=False`` keyword argument to ``scipy.linalg.sqrtm``.
+    """
+    mu1 = np.atleast_1d(mu1)
+    mu2 = np.atleast_1d(mu2)
+    sigma1 = np.atleast_2d(sigma1)
+    sigma2 = np.atleast_2d(sigma2)
+
+    if mu1.shape != mu2.shape:
+        raise ValueError(f"Mean shapes do not match: {mu1.shape} vs {mu2.shape}.")
+    if sigma1.shape != sigma2.shape:
+        raise ValueError(
+            f"Covariance shapes do not match: {sigma1.shape} vs {sigma2.shape}."
+        )
+
+    diff = mu1 - mu2
+    covmean = linalg.sqrtm(sigma1.dot(sigma2))
+    if not np.isfinite(covmean).all():
+        offset = np.eye(sigma1.shape[0]) * eps
+        covmean = linalg.sqrtm((sigma1 + offset).dot(sigma2 + offset))
+
+    if np.iscomplexobj(covmean):
+        if not np.allclose(np.diagonal(covmean).imag, 0, atol=1e-3):
+            max_imag = float(np.max(np.abs(covmean.imag)))
+            raise ValueError(f"Imaginary component {max_imag}")
+        covmean = covmean.real
+
+    tr_covmean = np.trace(covmean)
+    return float(diff.dot(diff) + np.trace(sigma1) + np.trace(sigma2) - 2.0 * tr_covmean)
+
+
 def compute_fid_from_activations(
     real_acts: np.ndarray, fake_acts: np.ndarray
 ) -> float:
     """Compute scalar Fréchet distance between two activation matrices."""
     mu_real, sigma_real = compute_activation_stats(real_acts)
     mu_fake, sigma_fake = compute_activation_stats(fake_acts)
-    return float(calculate_frechet_distance(mu_real, sigma_real, mu_fake, sigma_fake))
+    return calculate_frechet_distance(mu_real, sigma_real, mu_fake, sigma_fake)
 
 
 def compute_multiscale_fid(
