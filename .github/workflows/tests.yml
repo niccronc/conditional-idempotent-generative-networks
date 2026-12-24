@@ -30,7 +30,7 @@ jobs:
 
       - name: Install CPU dependencies
         run: |
-          uv venv
+          uv venv --allow-existing
           uv pip install --extra-index-url https://download.pytorch.org/whl/cpu torch torchvision
           uv pip install -r MNIST/requirements.txt pytest
 
