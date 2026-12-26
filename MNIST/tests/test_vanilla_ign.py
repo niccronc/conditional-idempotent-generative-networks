@@ -6,11 +6,11 @@ import pytorch_lightning as pl
 import torch
 from torch.utils.data import DataLoader, TensorDataset
 
-from CIGN_channel.model_with_channel_conditioning import CIGNWithChannelConditioning
-from IGN_vanilla.model import VanillaIGN
+from MNIST import main as train_main
+from MNIST.CIGN_channel.model_with_channel_conditioning import CIGNWithChannelConditioning
+from MNIST.IGN_vanilla.model import VanillaIGN
 from common.lightning_modules import VanillaIdempotentNetwork
 from common.visualization import SampleGridCallback
-import main as train_main
 
 
 @pytest.mark.parametrize(("latent_dim", "intermediate_dim"), [(32, 128), (64, 128)])

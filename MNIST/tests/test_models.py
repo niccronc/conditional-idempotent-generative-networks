@@ -5,14 +5,14 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from CIGN_channel.model_with_channel_conditioning import CIGNWithChannelConditioning
-from CIGN_filter.discriminator_with_filter_conditioning import (
+from MNIST.CIGN_channel.model_with_channel_conditioning import CIGNWithChannelConditioning
+from MNIST.CIGN_filter.discriminator_with_filter_conditioning import (
     batch_channel_wise_2d_convolution as disc_conv_reexport,
 )
-from CIGN_filter.generator_with_filter_conditioning import (
+from MNIST.CIGN_filter.generator_with_filter_conditioning import (
     batch_channel_wise_2d_transpose_convolution as gen_tconv_reexport,
 )
-from CIGN_filter.model_with_filter_conditioning import CIGNWithFilterConditioning
+from MNIST.CIGN_filter.model_with_filter_conditioning import CIGNWithFilterConditioning
 from common.ops import (
     apply_channel_mixer_1x1,
     batch_channel_wise_2d_convolution,

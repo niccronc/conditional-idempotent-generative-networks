@@ -5,8 +5,8 @@ import pytorch_lightning as pl
 import torch
 from torch.utils.data import DataLoader, TensorDataset
 
-from CIGN_channel.model_with_channel_conditioning import CIGNWithChannelConditioning
-from CIGN_filter.model_with_filter_conditioning import CIGNWithFilterConditioning
+from MNIST.CIGN_channel.model_with_channel_conditioning import CIGNWithChannelConditioning
+from MNIST.CIGN_filter.model_with_filter_conditioning import CIGNWithFilterConditioning
 from common.lightning_modules import IdempotentNetworkWithConditioning
 
 

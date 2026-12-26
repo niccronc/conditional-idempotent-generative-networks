@@ -11,9 +11,10 @@ import torch.nn as nn
 from torch.utils.data import DataLoader, Dataset
 from torchvision.datasets import MNIST
 
-from CIGN_channel.model_with_channel_conditioning import CIGNWithChannelConditioning
-from CIGN_filter.model_with_filter_conditioning import CIGNWithFilterConditioning
-from IGN_vanilla.model import VanillaIGN
+from MNIST.CIGN_channel.model_with_channel_conditioning import CIGNWithChannelConditioning
+from MNIST.CIGN_filter.model_with_filter_conditioning import CIGNWithFilterConditioning
+from MNIST.IGN_vanilla.model import VanillaIGN
+from MNIST.data import build_mnist_transforms
 from common.lightning_modules import (
     IdempotentNetworkWithConditioning,
     VanillaIdempotentNetwork,
@@ -28,7 +29,6 @@ from common.metrics import (
 )
 from common.training import sample_prior
 from common.visualization import save_image_grid
-from data import build_mnist_transforms
 
 
 def argument_parser(argv: Optional[Sequence[str]] = None):

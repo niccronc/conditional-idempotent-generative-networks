@@ -10,8 +10,9 @@ import torch
 import torch.nn as nn
 from torch.utils.data import DataLoader, TensorDataset
 
-from CIGN_channel.model_with_channel_conditioning import CIGNWithChannelConditioning
-from IGN_vanilla.model import VanillaIGN
+from MNIST import evaluate as eval_cli
+from MNIST.CIGN_channel.model_with_channel_conditioning import CIGNWithChannelConditioning
+from MNIST.IGN_vanilla.model import VanillaIGN
 from common.lightning_modules import (
     IdempotentNetworkWithConditioning,
     VanillaIdempotentNetwork,
@@ -23,7 +24,6 @@ from common.metrics import (
     summarize_per_class_fid,
     to_inception_rgb,
 )
-import evaluate as eval_cli
 
 
 class _MockMultiScaleExtractor(nn.Module):
