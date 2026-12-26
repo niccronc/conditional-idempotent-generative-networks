@@ -14,11 +14,13 @@ import torch
 from CIGN_channel.model_with_channel_conditioning import CIGNWithChannelConditioning
 from CIGN_filter.model_with_filter_conditioning import CIGNWithFilterConditioning
 from IGN_vanilla.model import VanillaIGN
-from idempotent_networks import IdempotentNetworkWithConditioning
-from utils.data import create_mnist_dataloaders
-from utils.training import resolve_precision
-from utils.visualization import SampleGridCallback
-from vanilla_ign import VanillaIdempotentNetwork
+from common.lightning_modules import (
+    IdempotentNetworkWithConditioning,
+    VanillaIdempotentNetwork,
+)
+from common.training import resolve_precision
+from common.visualization import SampleGridCallback
+from data import create_mnist_dataloaders
 
 
 def argument_parser(argv: Optional[Sequence[str]] = None):

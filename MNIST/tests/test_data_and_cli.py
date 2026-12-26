@@ -11,11 +11,12 @@ from torch.utils.data import DataLoader, TensorDataset
 
 from CIGN_channel.model_with_channel_conditioning import CIGNWithChannelConditioning
 from CIGN_filter.model_with_filter_conditioning import CIGNWithFilterConditioning
-from idempotent_networks import IdempotentNetworkWithConditioning
+from common.lightning_modules import IdempotentNetworkWithConditioning
+from common.training import resolve_precision
+from common.transforms import AddGaussianNoise, RescaleToMinusOneOne
+from common.visualization import SampleGridCallback, save_image_grid
+from data import build_mnist_transforms
 import main as train_main
-from utils.data import AddGaussianNoise, RescaleToMinusOneOne, build_mnist_transforms
-from utils.training import resolve_precision
-from utils.visualization import SampleGridCallback, save_image_grid
 
 
 def test_transforms_are_picklable_and_bounded():

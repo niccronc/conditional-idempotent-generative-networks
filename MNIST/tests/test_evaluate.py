@@ -12,16 +12,18 @@ from torch.utils.data import DataLoader, TensorDataset
 
 from CIGN_channel.model_with_channel_conditioning import CIGNWithChannelConditioning
 from IGN_vanilla.model import VanillaIGN
-import evaluate as eval_cli
-from idempotent_networks import IdempotentNetworkWithConditioning
-from utils.metrics import (
+from common.lightning_modules import (
+    IdempotentNetworkWithConditioning,
+    VanillaIdempotentNetwork,
+)
+from common.metrics import (
     calculate_frechet_distance,
     compute_multiscale_fid,
     extract_multiscale_activations,
     summarize_per_class_fid,
     to_inception_rgb,
 )
-from vanilla_ign import VanillaIdempotentNetwork
+import evaluate as eval_cli
 
 
 class _MockMultiScaleExtractor(nn.Module):

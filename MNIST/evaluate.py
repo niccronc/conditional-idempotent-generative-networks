@@ -14,9 +14,11 @@ from torchvision.datasets import MNIST
 from CIGN_channel.model_with_channel_conditioning import CIGNWithChannelConditioning
 from CIGN_filter.model_with_filter_conditioning import CIGNWithFilterConditioning
 from IGN_vanilla.model import VanillaIGN
-from idempotent_networks import IdempotentNetworkWithConditioning
-from utils.data import build_mnist_transforms
-from utils.metrics import (
+from common.lightning_modules import (
+    IdempotentNetworkWithConditioning,
+    VanillaIdempotentNetwork,
+)
+from common.metrics import (
     DEFAULT_FID_DIMS,
     build_inception_extractor,
     compute_multiscale_fid,
@@ -24,9 +26,9 @@ from utils.metrics import (
     resolve_device,
     summarize_per_class_fid,
 )
-from utils.training import sample_prior
-from utils.visualization import save_image_grid
-from vanilla_ign import VanillaIdempotentNetwork
+from common.training import sample_prior
+from common.visualization import save_image_grid
+from data import build_mnist_transforms
 
 
 def argument_parser(argv: Optional[Sequence[str]] = None):
