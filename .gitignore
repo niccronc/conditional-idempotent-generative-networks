@@ -17,6 +17,12 @@ build/
 /MNIST/filter_conditioning/
 /MNIST/vanilla_ign/
 /MNIST/eval_outputs/
+/CIFAR10/cifar10/
+/CIFAR10/checkpoints*/
+/CIFAR10/channel_conditioning/
+/CIFAR10/filter_conditioning/
+/CIFAR10/vanilla_ign/
+/CIFAR10/eval_outputs/
 /checkpoints*/
 /outputs/
 *.ckpt
