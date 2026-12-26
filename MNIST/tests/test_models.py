@@ -13,7 +13,7 @@ from CIGN_filter.generator_with_filter_conditioning import (
     batch_channel_wise_2d_transpose_convolution as gen_tconv_reexport,
 )
 from CIGN_filter.model_with_filter_conditioning import CIGNWithFilterConditioning
-from utils.ops import (
+from common.ops import (
     apply_channel_mixer_1x1,
     batch_channel_wise_2d_convolution,
     batch_channel_wise_2d_transpose_convolution,

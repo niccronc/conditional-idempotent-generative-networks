@@ -1,5 +1,10 @@
 # MNIST Training Guide
 
+Before running scripts inside `MNIST/`, install dependencies and the shared `common/` package once from the repository root:
+```bash
+pip install -r requirements.txt && pip install -e .
+```
+
 When starting a training job, `main.py` provides the following options:
 
 ### Core Architecture & Training Options

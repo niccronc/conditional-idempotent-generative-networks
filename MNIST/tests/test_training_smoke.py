@@ -7,7 +7,7 @@ from torch.utils.data import DataLoader, TensorDataset
 
 from CIGN_channel.model_with_channel_conditioning import CIGNWithChannelConditioning
 from CIGN_filter.model_with_filter_conditioning import CIGNWithFilterConditioning
-from idempotent_networks import IdempotentNetworkWithConditioning
+from common.lightning_modules import IdempotentNetworkWithConditioning
 
 
 @pytest.mark.parametrize(

@@ -1,7 +1,7 @@
 import torch
 import torch.nn as nn
 
-from utils.ops import apply_channel_mixer_1x1, batch_channel_wise_2d_convolution
+from common.ops import apply_channel_mixer_1x1, batch_channel_wise_2d_convolution
 
 class DiscriminatorWithFilterConditioning(nn.Module):
 
