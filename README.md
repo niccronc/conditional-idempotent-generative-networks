@@ -11,13 +11,14 @@ pip install -e .
 
 ## Repository Layout
 - `common/`: shared dataset-agnostic tensor ops, training/eval utilities, transforms, visualization, FID metrics, and Lightning modules.
-- `MNIST/`: MNIST architectures (`IGN_vanilla`, `CIGN_channel`, `CIGN_filter`), data loader, training (`main.py`), and evaluation (`evaluate.py`).
+- `MNIST/`: MNIST (`28×28` grayscale) architectures (`IGN_vanilla`, `CIGN_channel`, `CIGN_filter`), data loader, training (`main.py`), and evaluation (`evaluate.py`).
+- `CIFAR10/`: CIFAR-10 (`32×32` RGB) architectures (`IGN_vanilla`, `CIGN_channel`, `CIGN_filter`), data loader, and training (`main.py`).
 
-## Training on MNIST
-Move to the `MNIST` folder and run:
+## Training
+Move to `MNIST/` or `CIFAR10/` and run `python main.py`:
 ```bash
-cd MNIST
-python main.py
+cd MNIST && python main.py
+cd CIFAR10 && python main.py -d
 ```
 
-See `MNIST/README.md` for a discussion of the options available during training and evaluation.
+See `MNIST/README.md` and `CIFAR10/README.md` for full CLI options and training commands.

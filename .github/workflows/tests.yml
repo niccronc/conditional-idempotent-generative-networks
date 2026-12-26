@@ -36,4 +36,4 @@ jobs:
           uv pip install --no-deps -e .
 
       - name: Run pytest
-        run: .venv/bin/pytest -v common/tests MNIST/tests
+        run: .venv/bin/pytest -v common/tests MNIST/tests CIFAR10/tests
