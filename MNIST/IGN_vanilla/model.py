@@ -3,8 +3,8 @@
 import torch
 import torch.nn as nn
 
-from IGN_vanilla.discriminator import VanillaDiscriminator
-from IGN_vanilla.generator import VanillaGenerator
+from MNIST.IGN_vanilla.discriminator import VanillaDiscriminator
+from MNIST.IGN_vanilla.generator import VanillaGenerator
 
 
 class VanillaIGN(nn.Module):

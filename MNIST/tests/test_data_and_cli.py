@@ -9,14 +9,14 @@ import torch
 import torch.nn as nn
 from torch.utils.data import DataLoader, TensorDataset
 
-from CIGN_channel.model_with_channel_conditioning import CIGNWithChannelConditioning
-from CIGN_filter.model_with_filter_conditioning import CIGNWithFilterConditioning
+from MNIST import main as train_main
+from MNIST.CIGN_channel.model_with_channel_conditioning import CIGNWithChannelConditioning
+from MNIST.CIGN_filter.model_with_filter_conditioning import CIGNWithFilterConditioning
+from MNIST.data import build_mnist_transforms
 from common.lightning_modules import IdempotentNetworkWithConditioning
 from common.training import resolve_precision
 from common.transforms import AddGaussianNoise, RescaleToMinusOneOne
 from common.visualization import SampleGridCallback, save_image_grid
-from data import build_mnist_transforms
-import main as train_main
 
 
 def test_transforms_are_picklable_and_bounded():

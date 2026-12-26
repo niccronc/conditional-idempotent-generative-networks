@@ -11,16 +11,16 @@ from pytorch_lightning.callbacks import ModelCheckpoint
 from pytorch_lightning.loggers import TensorBoardLogger
 import torch
 
-from CIGN_channel.model_with_channel_conditioning import CIGNWithChannelConditioning
-from CIGN_filter.model_with_filter_conditioning import CIGNWithFilterConditioning
-from IGN_vanilla.model import VanillaIGN
+from MNIST.CIGN_channel.model_with_channel_conditioning import CIGNWithChannelConditioning
+from MNIST.CIGN_filter.model_with_filter_conditioning import CIGNWithFilterConditioning
+from MNIST.IGN_vanilla.model import VanillaIGN
+from MNIST.data import create_mnist_dataloaders
 from common.lightning_modules import (
     IdempotentNetworkWithConditioning,
     VanillaIdempotentNetwork,
 )
 from common.training import resolve_precision
 from common.visualization import SampleGridCallback
-from data import create_mnist_dataloaders
 
 
 def argument_parser(argv: Optional[Sequence[str]] = None):

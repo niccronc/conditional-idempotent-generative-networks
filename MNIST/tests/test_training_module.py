@@ -8,7 +8,7 @@ import torch
 import torch.nn as nn
 from torch.utils.data import DataLoader, TensorDataset
 
-from CIGN_channel.model_with_channel_conditioning import CIGNWithChannelConditioning
+from MNIST.CIGN_channel.model_with_channel_conditioning import CIGNWithChannelConditioning
 from common.lightning_modules import IdempotentNetworkWithConditioning
 from common.training import (
     create_mismatched_pairs,
