@@ -19,6 +19,7 @@ pip install -r requirements.txt && pip install -e .
 - `--noise-std`: Optional Gaussian noise std added to training images in `[-1, 1]` (`float`, default `0.0`).
 - `--no-hflip`: Disable `RandomHorizontalFlip(p=0.5)` on training images.
 - `--clamp-prior`: Clamp sampled Gaussian prior noise to `[-1, 1]` (default is unclamped $\mathcal{N}(0, 1)$).
+- `--tight-clamp-ratio`: Optional Shocher et al. (ICLR 2024) per-sample `tanh` tightness clamp ratio `a` (e.g., `1.5`; default `None` disables clamping).
 - `--num-mismatches`: Mismatched labels per image (`1..9`; default `None` uses all `9`).
 - `--resume`: Checkpoint path (e.g. `last.ckpt`) to resume an interrupted run.
 - `--sample-every-n-epochs`: Save a fixed-noise RGB grid (`5×10` conditional, `5×5` unconditional) every N epochs (default `5`, `0` disables).

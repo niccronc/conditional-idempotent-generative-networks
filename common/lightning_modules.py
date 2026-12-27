@@ -10,6 +10,7 @@ from torch.nn import L1Loss
 from torch.optim import AdamW
 
 from common.training import (
+    clamped_tightness_loss,
     create_mismatched_pairs,
     freeze_model,
     sample_prior,
@@ -35,8 +36,13 @@ class IdempotentNetworkWithConditioning(pl.LightningModule):
         num_mismatches: Optional[int] = None,
         clamp_prior: bool = True,
         image_shape: Optional[Sequence[int]] = None,
+        tight_clamp_ratio: Optional[float] = None,
     ):
         super().__init__()
+        if tight_clamp_ratio is not None and tight_clamp_ratio <= 0.0:
+            raise ValueError(
+                f"tight_clamp_ratio must be > 0, got {tight_clamp_ratio}."
+            )
         self.prior = prior
         self.model = model
         self.model_copy = freeze_model(deepcopy(model))
@@ -50,6 +56,7 @@ class IdempotentNetworkWithConditioning(pl.LightningModule):
         self.ltight_mismatch_w = ltight_mismatch_w
         self.num_classes = num_classes
         self.num_mismatches = num_mismatches
+        self.tight_clamp_ratio = tight_clamp_ratio
         self.clamp_range: Optional[Tuple[float, float]] = (
             (-1.0, 1.0) if clamp_prior else None
         )
@@ -100,18 +107,27 @@ class IdempotentNetworkWithConditioning(pl.LightningModule):
         fmismatch, _ = self(x_mismatch, y_mismatch)
         fmismatch_d = fmismatch.detach()
 
-        l_rec = self.lrec_w * self.criterion(fx, x)
+        rec_raw = self.criterion(fx, x)
+        l_rec = self.lrec_w * rec_raw
         l_noise_idem = self.lidem_noise_w * self.criterion(
             self.model_copy(fnoise, y_noise)[0], fnoise
         )
-        l_noise_tight = -self.ltight_noise_w * self.criterion(
-            self(fnoise_d, y_noise)[0], fnoise_d
+        l_noise_tight = -self.ltight_noise_w * clamped_tightness_loss(
+            self(fnoise_d, y_noise)[0],
+            fnoise_d,
+            rec_loss_raw=rec_raw,
+            clamp_ratio=self.tight_clamp_ratio,
+            criterion=self.criterion,
         )
         l_mismatch_idem = self.lidem_mismatch_w * self.criterion(
             self.model_copy(fmismatch, y_mismatch)[0], fmismatch
         )
-        l_mismatch_tight = -self.ltight_mismatch_w * self.criterion(
-            self(fmismatch_d, y_mismatch)[0], fmismatch_d
+        l_mismatch_tight = -self.ltight_mismatch_w * clamped_tightness_loss(
+            self(fmismatch_d, y_mismatch)[0],
+            fmismatch_d,
+            rec_loss_raw=rec_raw,
+            clamp_ratio=self.tight_clamp_ratio,
+            criterion=self.criterion,
         )
 
         return l_rec, l_noise_idem, l_noise_tight, l_mismatch_idem, l_mismatch_tight
@@ -198,8 +214,13 @@ class VanillaIdempotentNetwork(pl.LightningModule):
         ltight_w: float = 2.5,
         clamp_prior: bool = True,
         image_shape: Sequence[int] = (1, 28, 28),
+        tight_clamp_ratio: Optional[float] = None,
     ):
         super().__init__()
+        if tight_clamp_ratio is not None and tight_clamp_ratio <= 0.0:
+            raise ValueError(
+                f"tight_clamp_ratio must be > 0, got {tight_clamp_ratio}."
+            )
         self.model = model
         self.model_copy = freeze_model(deepcopy(model))
 
@@ -208,6 +229,7 @@ class VanillaIdempotentNetwork(pl.LightningModule):
         self.lrec_w = lrec_w
         self.lidem_w = lidem_w
         self.ltight_w = ltight_w
+        self.tight_clamp_ratio = tight_clamp_ratio
         self.clamp_range: Optional[Tuple[float, float]] = (
             (-1.0, 1.0) if clamp_prior else None
         )
@@ -244,9 +266,16 @@ class VanillaIdempotentNetwork(pl.LightningModule):
         fnoise = self(x_noise)
         fnoise_d = fnoise.detach()
 
-        l_rec = self.lrec_w * self.criterion(fx, x)
+        rec_raw = self.criterion(fx, x)
+        l_rec = self.lrec_w * rec_raw
         l_idem = self.lidem_w * self.criterion(self.model_copy(fnoise), fnoise)
-        l_tight = -self.ltight_w * self.criterion(self(fnoise_d), fnoise_d)
+        l_tight = -self.ltight_w * clamped_tightness_loss(
+            self(fnoise_d),
+            fnoise_d,
+            rec_loss_raw=rec_raw,
+            clamp_ratio=self.tight_clamp_ratio,
+            criterion=self.criterion,
+        )
 
         return l_rec, l_idem, l_tight
 

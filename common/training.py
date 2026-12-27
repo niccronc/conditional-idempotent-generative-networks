@@ -105,3 +105,37 @@ def create_mismatched_pairs(
         y_new = ((labels.unsqueeze(1) + offsets) % num_classes).reshape(-1)
 
     return x_new, y_new
+
+
+def clamped_tightness_loss(
+    pred: torch.Tensor,
+    target: torch.Tensor,
+    rec_loss_raw: torch.Tensor,
+    clamp_ratio: Optional[float],
+    criterion: nn.Module,
+    eps: float = 1e-6,
+) -> torch.Tensor:
+    """Compute positive tightening distance, optionally tanh-clamped per sample.
+
+    Implements Shocher et al. (ICLR 2024) tightness clamping:
+        d_tilde_i = tanh(d_i / s) * s,   s = a * max(sg(L_rec_raw), eps)
+    where ``d_i`` is the per-sample distance between ``pred`` and ``target`` and
+    ``rec_loss_raw`` is the unweighted reconstruction loss (detached so tightening
+    gradients never push reconstruction error upward).
+
+    When ``clamp_ratio is None``, returns ``criterion(pred, target)`` unchanged.
+    """
+    if clamp_ratio is None:
+        return criterion(pred, target)
+    if clamp_ratio <= 0.0:
+        raise ValueError(f"tight_clamp_ratio must be > 0, got {clamp_ratio}.")
+
+    if isinstance(criterion, nn.L1Loss):
+        per_sample = (pred - target).abs().flatten(1).mean(dim=1)
+    elif isinstance(criterion, nn.MSELoss):
+        per_sample = (pred - target).pow(2).flatten(1).mean(dim=1)
+    else:
+        per_sample = criterion(pred, target)
+
+    scale = rec_loss_raw.detach().clamp_min(eps) * clamp_ratio
+    return (torch.tanh(per_sample / scale) * scale).mean()
