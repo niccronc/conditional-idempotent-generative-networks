@@ -4,8 +4,10 @@ import pickle
 
 from PIL import Image
 import pytest
+import pytorch_lightning as pl
 import torch
 import torch.nn as nn
+from torch.utils.data import DataLoader, TensorDataset
 
 from common.lightning_modules import (
     IdempotentNetworkWithConditioning,
@@ -17,7 +19,12 @@ from common.ops import (
     batch_channel_wise_2d_convolution,
     batch_channel_wise_2d_transpose_convolution,
 )
-from common.training import clamped_tightness_loss, create_mismatched_pairs, sample_prior
+from common.training import (
+    build_checkpoint_callbacks,
+    clamped_tightness_loss,
+    create_mismatched_pairs,
+    sample_prior,
+)
 from common.transforms import AddGaussianNoise, RescaleToMinusOneOne
 from common.visualization import SampleGridCallback, save_image_grid
 
@@ -216,3 +223,48 @@ def test_lightning_modules_accept_tight_clamp_ratio():
 
     with pytest.raises(ValueError, match="tight_clamp_ratio must be > 0"):
         VanillaIdempotentNetwork(model=_TinyRGBUnconditionalNet(), tight_clamp_ratio=-1.0)
+
+
+def test_build_checkpoint_callbacks_updates_last_even_when_val_loss_worsens(tmp_path):
+    class _WorseningValLossModule(pl.LightningModule):
+        def __init__(self):
+            super().__init__()
+            self.w = nn.Parameter(torch.zeros(1))
+
+        def training_step(self, batch, batch_idx):
+            return (self.w - 10.0).pow(2).mean()
+
+        def validation_step(self, batch, batch_idx):
+            # Best val/loss occurs at epoch 0; epochs 1 and 2 strictly worsen
+            self.log("val/loss", 1.0 + 4.0 * float(self.current_epoch))
+
+        def configure_optimizers(self):
+            return torch.optim.SGD(self.parameters(), lr=0.1)
+
+    callbacks = build_checkpoint_callbacks(ckpt_dir=tmp_path, monitor="val/loss", mode="min")
+    assert len(callbacks) == 2
+    assert callbacks[0].filename == "best"
+    assert callbacks[1].filename == "last"
+    assert callbacks[0].save_last is False
+    assert callbacks[1].save_last is False
+
+    loader = DataLoader(TensorDataset(torch.zeros(4, 1)), batch_size=4)
+    trainer = pl.Trainer(
+        accelerator="cpu",
+        devices=1,
+        max_epochs=3,
+        logger=False,
+        enable_model_summary=False,
+        enable_progress_bar=False,
+        callbacks=callbacks,
+    )
+    trainer.fit(_WorseningValLossModule(), loader, loader)
+
+    assert sorted(p.name for p in tmp_path.glob("*.ckpt")) == ["best.ckpt", "last.ckpt"]
+
+    best_ckpt = torch.load(tmp_path / "best.ckpt", map_location="cpu", weights_only=False)
+    last_ckpt = torch.load(tmp_path / "last.ckpt", map_location="cpu", weights_only=False)
+    assert best_ckpt["epoch"] == 0
+    assert last_ckpt["epoch"] == 2
+    assert last_ckpt["global_step"] > best_ckpt["global_step"]
+    assert not torch.allclose(best_ckpt["state_dict"]["w"], last_ckpt["state_dict"]["w"])

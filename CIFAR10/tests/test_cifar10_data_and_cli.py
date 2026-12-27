@@ -157,14 +157,17 @@ def test_build_trainer_configures_static_checkpoint_and_rgb_sample_grid(tmp_path
 
     ckpt_cbs = [cb for cb in trainer.callbacks if isinstance(cb, ModelCheckpoint)]
     grid_cbs = [cb for cb in trainer.callbacks if isinstance(cb, SampleGridCallback)]
-    assert len(ckpt_cbs) == 1
-    assert ckpt_cbs[0].filename == "best_checkpoint"
-    assert ckpt_cbs[0].save_last is True
+    assert len(ckpt_cbs) == 2
+    assert ckpt_cbs[0].filename == "best"
+    assert ckpt_cbs[0].save_last is False
+    assert ckpt_cbs[1].filename == "last"
+    assert ckpt_cbs[1].monitor is None
+    assert ckpt_cbs[1].save_last is False
     assert len(grid_cbs) == 1
     assert grid_cbs[0].image_shape == (3, 32, 32)
     assert grid_cbs[0].clamp_range is None
 
-    # Verify static best_checkpoint.ckpt + RGB sample grid written on a 1-epoch CPU fit
+    # Verify static best.ckpt + last.ckpt + RGB sample grid written on a 1-epoch CPU fit
     pl.seed_everything(0)
     module = cifar_main.initialize_model(args)
     images = torch.rand(8, 3, 32, 32) * 2.0 - 1.0
@@ -174,7 +177,7 @@ def test_build_trainer_configures_static_checkpoint_and_rgb_sample_grid(tmp_path
 
     ckpt_dir = tmp_path / "checkpoints_with_channel_conditioning" / "12345"
     assert sorted(p.name for p in ckpt_dir.glob("*.ckpt")) == [
-        "best_checkpoint.ckpt",
+        "best.ckpt",
         "last.ckpt",
     ]
     sample_png = tmp_path / "channel_conditioning" / "12345" / "samples" / "samples_epoch_0001.png"

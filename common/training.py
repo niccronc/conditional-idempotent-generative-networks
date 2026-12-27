@@ -1,7 +1,9 @@
 """Shared training utilities for CIGN and vanilla IGN Lightning modules."""
 
-from typing import Optional, Sequence, Tuple
+from pathlib import Path
+from typing import List, Optional, Sequence, Tuple, Union
 
+from pytorch_lightning.callbacks import ModelCheckpoint
 import torch
 import torch.nn as nn
 
@@ -139,3 +141,43 @@ def clamped_tightness_loss(
 
     scale = rec_loss_raw.detach().clamp_min(eps) * clamp_ratio
     return (torch.tanh(per_sample / scale) * scale).mean()
+
+
+def build_checkpoint_callbacks(
+    ckpt_dir: Union[str, Path],
+    monitor: str = "val/loss",
+    mode: str = "min",
+    every_n_epochs: int = 1,
+    last_every_n_epochs: int = 1,
+) -> List[ModelCheckpoint]:
+    """Build independent ``best.ckpt`` and unconditional ``last.ckpt`` callbacks.
+
+    Uses two separate ``ModelCheckpoint`` instances with ``save_last=False`` and
+    ``enable_version_counter=False`` so ``last.ckpt`` is overwritten every
+    ``last_every_n_epochs`` even when ``monitor`` stops improving (avoiding
+    PyTorch Lightning's ``_save_last_checkpoint`` guard that skips ``last.ckpt``
+    whenever no top-k save occurred on that step).
+    """
+    ckpt_dir_str = str(ckpt_dir)
+    best_cb = ModelCheckpoint(
+        monitor=monitor,
+        mode=mode,
+        dirpath=ckpt_dir_str,
+        filename="best",
+        save_top_k=1,
+        save_last=False,
+        enable_version_counter=False,
+        every_n_epochs=every_n_epochs,
+        verbose=True,
+    )
+    last_cb = ModelCheckpoint(
+        monitor=None,
+        dirpath=ckpt_dir_str,
+        filename="last",
+        save_top_k=1,
+        save_last=False,
+        enable_version_counter=False,
+        every_n_epochs=last_every_n_epochs,
+        verbose=False,
+    )
+    return [best_cb, last_cb]
