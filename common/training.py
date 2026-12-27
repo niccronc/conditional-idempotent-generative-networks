@@ -1,8 +1,9 @@
 """Shared training utilities for CIGN and vanilla IGN Lightning modules."""
 
 from pathlib import Path
-from typing import List, Optional, Sequence, Tuple, Union
+from typing import Callable, List, Mapping, Optional, Sequence, Tuple, Union
 
+import pytorch_lightning as pl
 from pytorch_lightning.callbacks import ModelCheckpoint
 import torch
 import torch.nn as nn
@@ -183,3 +184,60 @@ def build_checkpoint_callbacks(
         verbose=False,
     )
     return [best_cb, last_cb]
+
+
+class MetricCallback(pl.Callback):
+    """Generic Lightning callback evaluating any callable metric every ``N`` epochs.
+
+    Runs in ``on_train_epoch_end`` (independent of per-epoch validation loss)
+    and logs every returned ``{metric_name: float}`` entry via
+    ``pl_module.log_dict`` so metrics appear in TensorBoard and
+    ``trainer.callback_metrics`` on the evaluated epoch.
+    """
+
+    def __init__(
+        self,
+        metric_fn: Callable[[pl.Trainer, pl.LightningModule], Mapping[str, float]],
+        every_n_epochs: int = 5,
+        run_in_eval_mode: bool = True,
+    ):
+        super().__init__()
+        if every_n_epochs < 0:
+            raise ValueError(
+                f"every_n_epochs must be >= 0, got {every_n_epochs}."
+            )
+        self.metric_fn = metric_fn
+        self.every_n_epochs = every_n_epochs
+        self.run_in_eval_mode = run_in_eval_mode
+
+    def on_train_epoch_end(
+        self, trainer: pl.Trainer, pl_module: pl.LightningModule
+    ) -> None:
+        if self.every_n_epochs <= 0:
+            return
+        if trainer.sanity_checking or not trainer.is_global_zero:
+            return
+        epoch_num = trainer.current_epoch + 1
+        if epoch_num % self.every_n_epochs != 0:
+            return
+
+        was_training = pl_module.training
+        if self.run_in_eval_mode:
+            pl_module.eval()
+        try:
+            with torch.no_grad():
+                metrics = self.metric_fn(trainer, pl_module)
+        finally:
+            if self.run_in_eval_mode and was_training:
+                pl_module.train()
+
+        if metrics:
+            scalar_metrics = {name: float(val) for name, val in metrics.items()}
+            pl_module.log_dict(
+                scalar_metrics,
+                on_step=False,
+                on_epoch=True,
+                prog_bar=False,
+                logger=True,
+                sync_dist=False,
+            )

@@ -23,6 +23,8 @@ from common.lightning_modules import (
     IdempotentNetworkWithConditioning,
     VanillaIdempotentNetwork,
 )
+from common.metrics import MultiScaleFIDMetric
+from common.training import MetricCallback
 from common.transforms import AddGaussianNoise
 from common.visualization import SampleGridCallback
 
@@ -71,6 +73,7 @@ def test_cli_defaults_and_larger_capacity_override():
     assert defaults.tightness_loss_ratio_cap is None
     assert defaults.num_mismatches is None
     assert defaults.sample_generation_every_n_epochs == 5
+    assert defaults.metric_every_n_epochs == 5
 
     # Switching to larger capacity (ld=128) + noise injection + tightness loss cap purely via CLI
     large = cifar_main.argument_parser(
@@ -164,8 +167,10 @@ def test_build_trainer_configures_static_checkpoint_and_rgb_sample_grid(tmp_path
 
     ckpt_cbs = [cb for cb in trainer.callbacks if isinstance(cb, ModelCheckpoint)]
     grid_cbs = [cb for cb in trainer.callbacks if isinstance(cb, SampleGridCallback)]
+    metric_cbs = [cb for cb in trainer.callbacks if isinstance(cb, MetricCallback)]
     assert len(ckpt_cbs) == 2
     assert ckpt_cbs[0].filename == "best"
+    assert ckpt_cbs[0].monitor == "val/loss"
     assert ckpt_cbs[0].save_last is False
     assert ckpt_cbs[1].filename == "last"
     assert ckpt_cbs[1].monitor is None
@@ -173,6 +178,19 @@ def test_build_trainer_configures_static_checkpoint_and_rgb_sample_grid(tmp_path
     assert len(grid_cbs) == 1
     assert grid_cbs[0].image_shape == (3, 32, 32)
     assert grid_cbs[0].clamp_range is None
+    assert len(metric_cbs) == 1
+    assert metric_cbs[0].every_n_epochs == 5
+    assert isinstance(metric_cbs[0].metric_fn, MultiScaleFIDMetric)
+    assert metric_cbs[0].metric_fn.dims == (64, 192, 768, 2048)
+    assert metric_cbs[0].metric_fn.samples_per_class == 250
+    assert metric_cbs[0].metric_fn.total_samples == 2500
+
+    # Setting --metric-every-n-epochs 0 omits MetricCallback
+    disabled_args = cifar_main.argument_parser(
+        ["--out-dir", str(tmp_path), "--metric-every-n-epochs", "0"]
+    )
+    disabled_trainer = cifar_main.build_trainer(disabled_args, logging_timestamp=12346)
+    assert not any(isinstance(cb, MetricCallback) for cb in disabled_trainer.callbacks)
 
     # Verify static best.ckpt + last.ckpt + RGB sample grid written on a 1-epoch CPU fit
     pl.seed_everything(0)

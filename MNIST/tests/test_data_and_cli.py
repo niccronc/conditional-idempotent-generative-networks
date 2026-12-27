@@ -14,7 +14,8 @@ from MNIST.CIGN_channel.model_with_channel_conditioning import CIGNWithChannelCo
 from MNIST.CIGN_filter.model_with_filter_conditioning import CIGNWithFilterConditioning
 from MNIST.data import build_mnist_transforms
 from common.lightning_modules import IdempotentNetworkWithConditioning
-from common.training import resolve_precision
+from common.metrics import MultiScaleFIDMetric
+from common.training import MetricCallback, resolve_precision
 from common.transforms import AddGaussianNoise, RescaleToMinusOneOne
 from common.visualization import SampleGridCallback, save_image_grid
 
@@ -196,6 +197,19 @@ def test_cli_parser_model_init_and_trainer_builder(tmp_path):
 
     trainer = train_main.build_trainer(args, logging_timestamp=12345)
     assert any(isinstance(cb, SampleGridCallback) for cb in trainer.callbacks)
+    assert not any(isinstance(cb, MetricCallback) for cb in trainer.callbacks)
+
+    # Opting into --metric-every-n-epochs attaches MetricCallback(MultiScaleFIDMetric)
+    metric_args = train_main.argument_parser(
+        ["-c", "filter", "--out-dir", str(tmp_path), "--metric-every-n-epochs", "5"]
+    )
+    metric_trainer = train_main.build_trainer(metric_args, logging_timestamp=12346)
+    metric_cbs = [cb for cb in metric_trainer.callbacks if isinstance(cb, MetricCallback)]
+    assert len(metric_cbs) == 1
+    assert metric_cbs[0].every_n_epochs == 5
+    assert isinstance(metric_cbs[0].metric_fn, MultiScaleFIDMetric)
+    assert metric_cbs[0].metric_fn.dims == (64, 192, 768)
+    assert metric_cbs[0].metric_fn.samples_per_class == 250
     assert resolve_precision("32-true") == "32-true"
     assert resolve_precision("auto") in {"16-mixed", "32-true"}
 
