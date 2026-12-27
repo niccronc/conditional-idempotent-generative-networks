@@ -56,7 +56,6 @@ def test_cli_defaults_and_overrides():
     assert defaults.out_dir == "eval_outputs"
     assert defaults.device == "auto"
     assert defaults.seed == 0
-    assert defaults.clamp_prior is False
     assert defaults.skip_fid is False
 
     overrides = eval_cli.argument_parser(
@@ -97,7 +96,6 @@ def test_cli_defaults_and_overrides():
             "cpu",
             "-s",
             "42",
-            "--clamp-prior",
             "--skip-fid",
         ]
     )
@@ -117,7 +115,6 @@ def test_cli_defaults_and_overrides():
     assert overrides.out_dir == "/tmp/out"
     assert overrides.device == "cpu"
     assert overrides.seed == 42
-    assert overrides.clamp_prior is True
     assert overrides.skip_fid is True
 
     # Explicit --wcfid-dims outside --dims must be rejected
@@ -141,7 +138,6 @@ def test_evaluate_vanilla_ign_checkpoint_roundtrip_and_metrics(tmp_path):
     module = VanillaIdempotentNetwork(
         model=net,
         lr=1e-3,
-        clamp_prior=False,
         image_shape=(3, 32, 32),
     )
 
@@ -165,7 +161,6 @@ def test_evaluate_vanilla_ign_checkpoint_roundtrip_and_metrics(tmp_path):
         latent_dim=8,
         intermediate_dim=16,
         dropout=0.15,
-        clamp_prior=False,
         device=device,
     )
     assert isinstance(loaded, VanillaIdempotentNetwork)
@@ -228,7 +223,6 @@ def test_evaluate_channel_cign_checkpoint_auto_filters_wcfid_dims_and_grid(tmp_p
         lr=1e-3,
         num_classes=num_classes,
         num_mismatches=1,
-        clamp_prior=False,
         image_shape=(3, 32, 32),
     )
 
@@ -254,7 +248,6 @@ def test_evaluate_channel_cign_checkpoint_auto_filters_wcfid_dims_and_grid(tmp_p
         embedding_dim=4,
         dropout=0.15,
         num_classes=num_classes,
-        clamp_prior=False,
         device=device,
     )
     assert isinstance(loaded, IdempotentNetworkWithConditioning)
@@ -340,7 +333,6 @@ def test_evaluate_filter_cign_checkpoint_load_and_skip_fid(tmp_path):
         lr=1e-3,
         num_classes=10,
         num_mismatches=1,
-        clamp_prior=False,
         image_shape=(3, 32, 32),
     )
 
@@ -366,7 +358,6 @@ def test_evaluate_filter_cign_checkpoint_load_and_skip_fid(tmp_path):
         embedding_dim=4,
         dropout=0.15,
         num_classes=10,
-        clamp_prior=False,
         device=device,
     )
     assert isinstance(loaded, IdempotentNetworkWithConditioning)

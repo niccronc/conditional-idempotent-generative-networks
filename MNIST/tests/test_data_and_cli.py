@@ -156,14 +156,17 @@ def test_cli_parser_model_init_and_trainer_builder(tmp_path):
             "16",
             "-ed",
             "5",
+            "--dropout",
+            "0.2",
             "--lidem-mismatch-w",
             "8.0",
             "--num-mismatches",
             "2",
-            "--no-clamp-prior",
+            "--tightness-loss-ratio-cap",
+            "1.5",
             "--out-dir",
             str(tmp_path),
-            "--sample-every-n-epochs",
+            "--sample-generation-every-n-epochs",
             "3",
         ]
     )
@@ -171,9 +174,25 @@ def test_cli_parser_model_init_and_trainer_builder(tmp_path):
 
     module = train_main.initialize_model(args)
     assert isinstance(module.model, CIGNWithFilterConditioning)
+    assert module.model.discriminator.dropout_1.p == pytest.approx(0.2)
+    assert module.model.generator.dropout_1.p == pytest.approx(0.2)
     assert module.lidem_mismatch_w == 8.0
     assert module.num_mismatches == 2
+    assert module.tightness_loss_ratio_cap == pytest.approx(1.5)
     assert module.clamp_range is None
+
+    # Dropout propagates across channel CIGN and vanilla IGN too
+    for cond in ("channel", "none"):
+        cond_args = train_main.argument_parser(["-c", cond, "-ld", "8", "-id", "16", "--dropout", "0.25"])
+        cond_args.image_size = 28
+        cond_module = train_main.initialize_model(cond_args)
+        assert cond_module.model.discriminator.dropout_1.p == pytest.approx(0.25)
+        assert cond_module.model.generator.dropout_1.p == pytest.approx(0.25)
+
+    # Removed CLI flags must be rejected
+    for removed in ("--strategy", "--no-clamp-prior", "--clamp-prior", "--sample-every-n-epochs"):
+        with pytest.raises(SystemExit):
+            train_main.argument_parser([removed])
 
     trainer = train_main.build_trainer(args, logging_timestamp=12345)
     assert any(isinstance(cb, SampleGridCallback) for cb in trainer.callbacks)
@@ -205,7 +224,7 @@ def test_model_checkpoint_uses_static_best_filename_without_version_suffix(tmp_p
             "3",
             "--out-dir",
             str(tmp_path),
-            "--sample-every-n-epochs",
+            "--sample-generation-every-n-epochs",
             "0",
         ]
     )

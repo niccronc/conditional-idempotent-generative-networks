@@ -16,13 +16,12 @@ pip install -r requirements.txt && pip install -e .
 - `-e` (`--num-epochs`): Number of epochs (`int`, default `100`).
 - `-w` (`--num-workers`): DataLoader worker processes (`int`, default `0`; use `-w 4` on Apple Silicon).
 - `-d` (`--download`): Download CIFAR-10 via `torchvision.datasets.CIFAR10`.
-- `--noise-std`: Optional Gaussian noise std added to training images in `[-1, 1]` (`float`, default `0.0`).
-- `--no-hflip`: Disable `RandomHorizontalFlip(p=0.5)` on training images.
-- `--clamp-prior`: Clamp sampled Gaussian prior noise to `[-1, 1]` (default is unclamped $\mathcal{N}(0, 1)$).
-- `--tight-clamp-ratio`: Optional Shocher et al. (ICLR 2024) per-sample `tanh` tightness clamp ratio `a` (e.g., `1.5`; default `None` disables clamping).
+- `--noise-std`: Optional Gaussian noise std added to training images in `[-1, 1]` (`float`, default `0.0`). Training images also apply runtime `RandomHorizontalFlip(p=0.5)`.
+- `--precision`: Training precision (`auto` selects `16-mixed` on CUDA and `32-true` otherwise).
+- `--tightness-loss-ratio-cap`: Optional Shocher et al. (ICLR 2024) per-sample `tanh` tightness loss ratio cap `a` (e.g., `1.5`; default `None` disables capping).
 - `--num-mismatches`: Mismatched labels per image (`1..9`; default `None` uses all `9`).
 - `--resume`: Checkpoint path (e.g. `last.ckpt`) to resume an interrupted run.
-- `--sample-every-n-epochs`: Save a fixed-noise RGB grid (`5×10` conditional, `5×5` unconditional) every N epochs (default `5`, `0` disables).
+- `--sample-generation-every-n-epochs`: Save a fixed-noise RGB grid (`5×10` conditional, `5×5` unconditional) every N epochs (default `5`, `0` disables).
 
 ## Example Training Commands (Apple Silicon MPS)
 Run from inside `CIFAR10/`:

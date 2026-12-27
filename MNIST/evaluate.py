@@ -51,6 +51,12 @@ def argument_parser(argv: Optional[Sequence[str]] = None):
     parser.add_argument(
         "-ed", "--embedding-dim", type=int, default=5, help="Label embedding dimension (CIGN)"
     )
+    parser.add_argument(
+        "--dropout",
+        type=float,
+        default=0.15,
+        help="Dropout probability in discriminator and generator",
+    )
     parser.add_argument("--num-classes", type=int, default=10, help="Number of classes")
     parser.add_argument(
         "--num-samples",
@@ -84,11 +90,6 @@ def argument_parser(argv: Optional[Sequence[str]] = None):
     )
     parser.add_argument("-s", "--seed", type=int, default=0, help="Random seed")
     parser.add_argument(
-        "--no-clamp-prior",
-        action="store_true",
-        help="Disable clamping sampled Gaussian prior noise to [-1, 1]",
-    )
-    parser.add_argument(
         "--skip-fid",
         action="store_true",
         help="Only export the dense sample grid without running Inception-v3 FID",
@@ -102,8 +103,8 @@ def load_trained_module(
     latent_dim: int,
     intermediate_dim: int,
     embedding_dim: int = 5,
+    dropout: float = 0.15,
     num_classes: int = 10,
-    clamp_prior: bool = True,
     device: Optional[torch.device] = None,
 ):
     """Load a trained Vanilla IGN or CIGN Lightning checkpoint onto ``device``."""
@@ -114,11 +115,11 @@ def load_trained_module(
             data_channels=1,
             latent_dim=latent_dim,
             intermediate_dim=intermediate_dim,
+            dropout_prob=dropout,
         )
         module = VanillaIdempotentNetwork.load_from_checkpoint(
             str(ckpt_path),
             model=net,
-            clamp_prior=clamp_prior,
             map_location=target_device,
         )
     else:
@@ -129,6 +130,7 @@ def load_trained_module(
                 latent_dim=latent_dim,
                 intermediate_dim=intermediate_dim,
                 embedding_dim=embedding_dim,
+                dropout_prob=dropout,
                 num_classes=num_classes,
             )
         else:
@@ -137,6 +139,7 @@ def load_trained_module(
                 latent_dim=latent_dim,
                 intermediate_dim=intermediate_dim,
                 embedding_dim=embedding_dim,
+                dropout_prob=dropout,
                 num_classes=num_classes,
             )
         module = IdempotentNetworkWithConditioning.load_from_checkpoint(
@@ -144,7 +147,6 @@ def load_trained_module(
             prior=prior,
             model=net,
             num_classes=num_classes,
-            clamp_prior=clamp_prior,
             map_location=target_device,
         )
 
@@ -160,7 +162,7 @@ def export_dense_grid(
     num_classes: int = 10,
     samples_per_class: int = 5,
     n_samples: int = 25,
-    clamp_range: Optional[Tuple[float, float]] = (-1.0, 1.0),
+    clamp_range: Optional[Tuple[float, float]] = None,
     seed: int = 0,
 ) -> Path:
     """Export a publication-ready dense grid PNG (5x5 for vanilla IGN, 5x10 for CIGN)."""
@@ -240,7 +242,7 @@ def evaluate_module(
     samples_per_class: int = 1000,
     batch_size: int = 128,
     num_classes: int = 10,
-    clamp_range: Optional[Tuple[float, float]] = (-1.0, 1.0),
+    clamp_range: Optional[Tuple[float, float]] = None,
     seed: int = 0,
     skip_fid: bool = False,
     feature_extractor: Optional[nn.Module] = None,
@@ -363,7 +365,6 @@ def format_metrics_summary(results: Dict[str, Any]) -> str:
 def main(argv: Optional[Sequence[str]] = None) -> None:
     args = argument_parser(argv)
     device = resolve_device(args.device)
-    clamp_range = None if args.no_clamp_prior else (-1.0, 1.0)
 
     module = load_trained_module(
         ckpt_path=args.ckpt,
@@ -371,8 +372,8 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
         latent_dim=args.latent_dim,
         intermediate_dim=args.intermediate_dim,
         embedding_dim=args.embedding_dim,
+        dropout=args.dropout,
         num_classes=args.num_classes,
-        clamp_prior=not args.no_clamp_prior,
         device=device,
     )
 
@@ -397,7 +398,7 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
         samples_per_class=args.samples_per_class,
         batch_size=args.batch_size,
         num_classes=args.num_classes,
-        clamp_range=clamp_range,
+        clamp_range=None,
         seed=args.seed,
         skip_fid=args.skip_fid,
     )

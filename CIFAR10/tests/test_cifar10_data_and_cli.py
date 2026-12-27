@@ -68,13 +68,11 @@ def test_cli_defaults_and_larger_capacity_override():
     assert defaults.num_epochs == 100
     assert defaults.conditioning == "channel"
     assert defaults.noise_std == pytest.approx(0.0)
-    assert defaults.no_hflip is False
-    assert defaults.clamp_prior is False
-    assert defaults.tight_clamp_ratio is None
+    assert defaults.tightness_loss_ratio_cap is None
     assert defaults.num_mismatches is None
-    assert defaults.sample_every_n_epochs == 5
+    assert defaults.sample_generation_every_n_epochs == 5
 
-    # Switching to larger capacity (ld=128) + noise injection + tightness clamp purely via CLI
+    # Switching to larger capacity (ld=128) + noise injection + tightness loss cap purely via CLI
     large = cifar_main.argument_parser(
         [
             "-c",
@@ -83,16 +81,25 @@ def test_cli_defaults_and_larger_capacity_override():
             "128",
             "--noise-std",
             "0.05",
-            "--clamp-prior",
-            "--tight-clamp-ratio",
+            "--tightness-loss-ratio-cap",
             "1.5",
         ]
     )
     assert large.conditioning == "filter"
     assert large.latent_dim == 128
     assert large.noise_std == pytest.approx(0.05)
-    assert large.clamp_prior is True
-    assert large.tight_clamp_ratio == pytest.approx(1.5)
+    assert large.tightness_loss_ratio_cap == pytest.approx(1.5)
+
+    # Removed CLI flags must be rejected
+    for removed in (
+        "--strategy",
+        "--no-hflip",
+        "--clamp-prior",
+        "--tight-clamp-ratio",
+        "--sample-every-n-epochs",
+    ):
+        with pytest.raises(SystemExit):
+            cifar_main.argument_parser([removed])
 
 
 @pytest.mark.parametrize(
@@ -118,7 +125,7 @@ def test_initialize_model_all_three_modes(
             "4",
             "--dropout",
             "0.2",
-            "--tight-clamp-ratio",
+            "--tightness-loss-ratio-cap",
             "1.5",
         ]
     )
@@ -128,7 +135,7 @@ def test_initialize_model_all_three_modes(
     assert isinstance(module.model, expected_net_cls)
     assert module.image_shape == (3, 32, 32)
     assert module.clamp_range is None
-    assert module.tight_clamp_ratio == pytest.approx(1.5)
+    assert module.tightness_loss_ratio_cap == pytest.approx(1.5)
     assert module.model.discriminator.dropout_1.p == pytest.approx(0.2)
 
 
@@ -147,7 +154,7 @@ def test_build_trainer_configures_static_checkpoint_and_rgb_sample_grid(tmp_path
             "1",
             "--out-dir",
             str(tmp_path),
-            "--sample-every-n-epochs",
+            "--sample-generation-every-n-epochs",
             "1",
             "--num-mismatches",
             "2",

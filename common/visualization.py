@@ -59,7 +59,7 @@ class SampleGridCallback(pl.Callback):
         n_samples: int = 25,
         nrow: Optional[int] = None,
         image_shape: Sequence[int] = (1, 28, 28),
-        clamp_range: Optional[Tuple[float, float]] = (-1.0, 1.0),
+        clamp_range: Optional[Tuple[float, float]] = None,
         seed: int = 42,
     ):
         super().__init__()

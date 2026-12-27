@@ -90,7 +90,6 @@ def test_lightning_modules_support_rgb_image_shape():
         model=_TinyRGBConditionalNet(num_classes=10),
         num_classes=10,
         num_mismatches=2,
-        clamp_prior=False,
         image_shape=(3, 32, 32),
     )
     x = torch.randn(4, 3, 32, 32).clamp(-1.0, 1.0)
@@ -104,7 +103,6 @@ def test_lightning_modules_support_rgb_image_shape():
 
     vign = VanillaIdempotentNetwork(
         model=_TinyRGBUnconditionalNet(),
-        clamp_prior=False,
         image_shape=(3, 32, 32),
     )
     v_losses = vign.get_losses(x)
@@ -124,7 +122,6 @@ def test_sample_grid_callback_rgb_conditional_and_unconditional(tmp_path):
         prior=None,
         model=_TinyRGBConditionalNet(num_classes=4),
         num_classes=4,
-        clamp_prior=False,
         image_shape=(3, 32, 32),
     )
     cb_cign = SampleGridCallback(
@@ -141,7 +138,6 @@ def test_sample_grid_callback_rgb_conditional_and_unconditional(tmp_path):
 
     vign = VanillaIdempotentNetwork(
         model=_TinyRGBUnconditionalNet(),
-        clamp_prior=False,
         image_shape=(3, 32, 32),
     )
     cb_vign = SampleGridCallback(
@@ -192,11 +188,11 @@ def test_clamped_tightness_loss_bounds_outliers_and_detaches_rec():
     grad_outlier = pred.grad[1].abs().mean().item()
     assert grad_healthy > 100.0 * grad_outlier
 
-    with pytest.raises(ValueError, match="tight_clamp_ratio must be > 0"):
+    with pytest.raises(ValueError, match="tightness_loss_ratio_cap must be > 0"):
         clamped_tightness_loss(pred.detach(), target, rec_raw.detach(), clamp_ratio=0.0, criterion=criterion)
 
 
-def test_lightning_modules_accept_tight_clamp_ratio():
+def test_lightning_modules_accept_tightness_loss_ratio_cap():
     x = torch.randn(4, 3, 32, 32).clamp(-1.0, 1.0)
     y = torch.tensor([0, 1, 2, 3])
 
@@ -205,24 +201,22 @@ def test_lightning_modules_accept_tight_clamp_ratio():
         model=_TinyRGBConditionalNet(num_classes=10),
         num_classes=10,
         num_mismatches=2,
-        clamp_prior=False,
         image_shape=(3, 32, 32),
-        tight_clamp_ratio=1.5,
+        tightness_loss_ratio_cap=1.5,
     )
     c_losses = cign.get_losses(x, y)
     assert all(torch.isfinite(loss) for loss in c_losses)
 
     vign = VanillaIdempotentNetwork(
         model=_TinyRGBUnconditionalNet(),
-        clamp_prior=False,
         image_shape=(3, 32, 32),
-        tight_clamp_ratio=1.5,
+        tightness_loss_ratio_cap=1.5,
     )
     v_losses = vign.get_losses(x)
     assert all(torch.isfinite(loss) for loss in v_losses)
 
-    with pytest.raises(ValueError, match="tight_clamp_ratio must be > 0"):
-        VanillaIdempotentNetwork(model=_TinyRGBUnconditionalNet(), tight_clamp_ratio=-1.0)
+    with pytest.raises(ValueError, match="tightness_loss_ratio_cap must be > 0"):
+        VanillaIdempotentNetwork(model=_TinyRGBUnconditionalNet(), tightness_loss_ratio_cap=-1.0)
 
 
 def test_build_checkpoint_callbacks_updates_last_even_when_val_loss_worsens(tmp_path):

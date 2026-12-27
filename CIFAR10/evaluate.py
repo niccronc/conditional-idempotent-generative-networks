@@ -109,11 +109,6 @@ def argument_parser(argv: Optional[Sequence[str]] = None):
     )
     parser.add_argument("-s", "--seed", type=int, default=0, help="Random seed")
     parser.add_argument(
-        "--clamp-prior",
-        action="store_true",
-        help="Clamp sampled Gaussian prior noise to [-1, 1] (default: unclamped N(0, 1))",
-    )
-    parser.add_argument(
         "--skip-fid",
         action="store_true",
         help="Only export the dense sample grid without running Inception-v3 FID",
@@ -155,7 +150,6 @@ def load_trained_module(
     embedding_dim: int = 32,
     dropout: float = 0.15,
     num_classes: int = 10,
-    clamp_prior: bool = False,
     device: Optional[torch.device] = None,
 ):
     """Load a trained CIFAR-10 Vanilla IGN or CIGN Lightning checkpoint onto ``device``."""
@@ -171,7 +165,6 @@ def load_trained_module(
         module = VanillaIdempotentNetwork.load_from_checkpoint(
             str(ckpt_path),
             model=net,
-            clamp_prior=clamp_prior,
             image_shape=CIFAR10_IMAGE_SHAPE,
             map_location=target_device,
         )
@@ -203,7 +196,6 @@ def load_trained_module(
             prior=prior,
             model=net,
             num_classes=num_classes,
-            clamp_prior=clamp_prior,
             image_shape=CIFAR10_IMAGE_SHAPE,
             map_location=target_device,
         )
@@ -452,7 +444,6 @@ def format_metrics_summary(results: Dict[str, Any]) -> str:
 def main(argv: Optional[Sequence[str]] = None) -> None:
     args = argument_parser(argv)
     device = resolve_device(args.device)
-    clamp_range = (-1.0, 1.0) if args.clamp_prior else None
 
     module = load_trained_module(
         ckpt_path=args.ckpt,
@@ -462,7 +453,6 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
         embedding_dim=args.embedding_dim,
         dropout=args.dropout,
         num_classes=args.num_classes,
-        clamp_prior=args.clamp_prior,
         device=device,
     )
 
@@ -488,7 +478,7 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
         samples_per_class=args.samples_per_class,
         batch_size=args.batch_size,
         num_classes=args.num_classes,
-        clamp_range=clamp_range,
+        clamp_range=None,
         seed=args.seed,
         skip_fid=args.skip_fid,
     )

@@ -2,12 +2,13 @@ import torch
 import torch.nn as nn
 
 class GeneratorWithChannelConditioning(nn.Module):
-    def __init__(self, input_dim=512, output_channels=1, latent_dim=64, embedding_dim=5, num_classes=10):
+    def __init__(self, input_dim=512, output_channels=1, latent_dim=64, embedding_dim=5, dropout_prob=0.15, num_classes=10):
         super(GeneratorWithChannelConditioning, self).__init__()
         self.input_dim = input_dim
         self.output_channels = output_channels
         self.latent_dim = latent_dim
         self.embedding_dim = embedding_dim
+        self.dropout_prob = dropout_prob
         self.num_classes = num_classes
 
         # image layers
@@ -21,10 +22,10 @@ class GeneratorWithChannelConditioning(nn.Module):
         self.conv_4 = nn.ConvTranspose2d(self.latent_dim * 2 + 1, self.latent_dim, 4, 2, 1, bias=False)
         self.conv_5 = nn.ConvTranspose2d(self.latent_dim + 1, self.output_channels, 4, 2, 1, bias=False)
 
-        self.dropout_1 = nn.Dropout(0.15)
-        self.dropout_2 = nn.Dropout(0.15)
-        self.dropout_3 = nn.Dropout(0.15)
-        self.dropout_4 = nn.Dropout(0.15)
+        self.dropout_1 = nn.Dropout(self.dropout_prob)
+        self.dropout_2 = nn.Dropout(self.dropout_prob)
+        self.dropout_3 = nn.Dropout(self.dropout_prob)
+        self.dropout_4 = nn.Dropout(self.dropout_prob)
 
         self.batch_norm_1 = nn.BatchNorm2d(self.input_dim)
         self.batch_norm_2 = nn.BatchNorm2d(self.latent_dim * 8)

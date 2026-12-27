@@ -28,6 +28,12 @@ def argument_parser(argv: Optional[Sequence[str]] = None):
     parser.add_argument("-ld", "--latent-dim", type=int, help="Latent dimension", default=16)
     parser.add_argument("-id", "--intermediate-dim", type=int, help="Intermediate dimension", default=512)
     parser.add_argument("-ed", "--embedding-dim", type=int, help="Embedding dimension", default=10)
+    parser.add_argument(
+        "--dropout",
+        type=float,
+        help="Dropout probability in discriminator and generator",
+        default=0.15,
+    )
     parser.add_argument("-lr", "--learning-rate", type=float, help="Learning rate", default=1e-4)
     parser.add_argument("-b", "--batch-size", type=int, help="Batch size", default=256)
     parser.add_argument("-e", "--num-epochs", type=int, help="Number of training epochs", default=100)
@@ -47,7 +53,6 @@ def argument_parser(argv: Optional[Sequence[str]] = None):
     )
     parser.add_argument("--data-root", type=str, help="Directory for MNIST dataset", default="mnist")
     parser.add_argument("--out-dir", type=str, help="Base output directory for logs/checkpoints", default=".")
-    parser.add_argument("--strategy", type=str, help="Lightning Trainer strategy", default="auto")
     parser.add_argument(
         "--precision",
         type=str,
@@ -67,12 +72,13 @@ def argument_parser(argv: Optional[Sequence[str]] = None):
         default=None,
     )
     parser.add_argument(
-        "--no-clamp-prior",
-        action="store_true",
-        help="Disable clamping sampled Gaussian prior noise to [-1, 1]",
+        "--tightness-loss-ratio-cap",
+        type=float,
+        help="Optional Shocher et al. tanh tightness loss ratio cap a (e.g. 1.5); None disables capping",
+        default=None,
     )
     parser.add_argument(
-        "--sample-every-n-epochs",
+        "--sample-generation-every-n-epochs",
         type=int,
         help="Save a fixed-noise sample grid every N epochs (0 disables)",
         default=5,
@@ -95,6 +101,7 @@ def initialize_model(args):
             data_channels=1,
             latent_dim=args.latent_dim,
             intermediate_dim=args.intermediate_dim,
+            dropout_prob=args.dropout,
         )
         return VanillaIdempotentNetwork(
             model=net,
@@ -102,8 +109,8 @@ def initialize_model(args):
             lrec_w=args.lrec_w,
             lidem_w=args.lidem_noise_w,
             ltight_w=args.ltight_noise_w,
-            clamp_prior=not args.no_clamp_prior,
             image_shape=(1, args.image_size, args.image_size),
+            tightness_loss_ratio_cap=args.tightness_loss_ratio_cap,
         )
 
     prior = torch.distributions.Normal(
@@ -116,6 +123,7 @@ def initialize_model(args):
             latent_dim=args.latent_dim,
             intermediate_dim=args.intermediate_dim,
             embedding_dim=args.embedding_dim,
+            dropout_prob=args.dropout,
         )
     else:
         net = CIGNWithChannelConditioning(
@@ -123,6 +131,7 @@ def initialize_model(args):
             latent_dim=args.latent_dim,
             intermediate_dim=args.intermediate_dim,
             embedding_dim=args.embedding_dim,
+            dropout_prob=args.dropout,
         )
     return IdempotentNetworkWithConditioning(
         prior=prior,
@@ -134,7 +143,7 @@ def initialize_model(args):
         lidem_mismatch_w=args.lidem_mismatch_w,
         ltight_mismatch_w=args.ltight_mismatch_w,
         num_mismatches=args.num_mismatches,
-        clamp_prior=not args.no_clamp_prior,
+        tightness_loss_ratio_cap=args.tightness_loss_ratio_cap,
     )
 
 
@@ -154,21 +163,21 @@ def build_trainer(args, logging_timestamp: Optional[int] = None) -> Trainer:
 
     callbacks = build_checkpoint_callbacks(ckpt_dir=ckpt_dir, monitor="val/loss", mode="min")
 
-    if args.sample_every_n_epochs > 0:
+    if args.sample_generation_every_n_epochs > 0:
         callbacks.append(
             SampleGridCallback(
                 output_dir=log_dir / "samples",
-                every_n_epochs=args.sample_every_n_epochs,
+                every_n_epochs=args.sample_generation_every_n_epochs,
                 conditional=is_conditional,
                 num_classes=10,
                 samples_per_class=5,
                 n_samples=25,
-                clamp_range=None if args.no_clamp_prior else (-1.0, 1.0),
+                clamp_range=None,
             )
         )
 
     return Trainer(
-        strategy=args.strategy,
+        strategy="auto",
         accelerator="auto",
         precision=resolve_precision(args.precision),
         max_epochs=args.num_epochs,

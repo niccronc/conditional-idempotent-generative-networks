@@ -135,7 +135,6 @@ def test_sampled_mismatches_training_smoke():
         model=net,
         lr=1e-3,
         num_mismatches=2,
-        clamp_prior=True,
     )
 
     trainer = pl.Trainer(

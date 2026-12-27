@@ -40,16 +40,16 @@ def sample_prior(
     shape: Sequence[int],
     device: torch.device,
     dtype: torch.dtype = torch.float32,
-    clamp_range: Optional[Tuple[float, float]] = (-1.0, 1.0),
+    clamp_range: Optional[Tuple[float, float]] = None,
 ) -> torch.Tensor:
-    """Sample standard Gaussian noise directly on ``device``.
+    """Sample standard Gaussian noise ``N(0, I)`` directly on ``device``.
 
     Args:
         shape: Output tensor shape, e.g. ``(B, C, H, W)``.
         device: Target device.
         dtype: Target floating-point dtype.
         clamp_range: Optional ``(min, max)`` tuple to clamp sampled noise
-            (defaults to ``(-1.0, 1.0)`` to match the paper's preprocessing).
+            (defaults to ``None``, i.e. unclamped ``N(0, 1)``).
 
     Returns:
         Sampled noise tensor of shape ``shape`` on ``device``.
@@ -130,7 +130,9 @@ def clamped_tightness_loss(
     if clamp_ratio is None:
         return criterion(pred, target)
     if clamp_ratio <= 0.0:
-        raise ValueError(f"tight_clamp_ratio must be > 0, got {clamp_ratio}.")
+        raise ValueError(
+            f"tightness_loss_ratio_cap must be > 0, got {clamp_ratio}."
+        )
 
     if isinstance(criterion, nn.L1Loss):
         per_sample = (pred - target).abs().flatten(1).mean(dim=1)
