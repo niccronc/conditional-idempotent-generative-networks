@@ -210,9 +210,12 @@ def test_model_checkpoint_uses_static_best_filename_without_version_suffix(tmp_p
         ]
     )
     built = train_main.build_trainer(args, logging_timestamp=42)
-    ckpt_cb = built.checkpoint_callback
-    assert ckpt_cb.filename == "best_checkpoint"
-    assert ckpt_cb.save_top_k == 1
+    ckpt_cbs = built.checkpoint_callbacks
+    assert len(ckpt_cbs) == 2
+    assert ckpt_cbs[0].filename == "best"
+    assert ckpt_cbs[0].save_top_k == 1
+    assert ckpt_cbs[1].filename == "last"
+    assert ckpt_cbs[1].monitor is None
 
     loader = DataLoader(TensorDataset(torch.zeros(4, 1)), batch_size=4)
     trainer = pl.Trainer(
@@ -222,9 +225,9 @@ def test_model_checkpoint_uses_static_best_filename_without_version_suffix(tmp_p
         logger=False,
         enable_model_summary=False,
         enable_progress_bar=False,
-        callbacks=[ckpt_cb],
+        callbacks=ckpt_cbs,
     )
     trainer.fit(_DecreasingValLossModule(), loader, loader)
 
     ckpt_files = sorted(p.name for p in (tmp_path / "checkpoints_vanilla_ign" / "42").glob("*.ckpt"))
-    assert ckpt_files == ["best_checkpoint.ckpt", "last.ckpt"]
+    assert ckpt_files == ["best.ckpt", "last.ckpt"]

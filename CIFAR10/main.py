@@ -7,7 +7,6 @@ from typing import Optional, Sequence
 
 import pytorch_lightning as pl
 from pytorch_lightning import Trainer
-from pytorch_lightning.callbacks import ModelCheckpoint
 from pytorch_lightning.loggers import TensorBoardLogger
 import torch
 
@@ -23,7 +22,7 @@ from common.lightning_modules import (
     IdempotentNetworkWithConditioning,
     VanillaIdempotentNetwork,
 )
-from common.training import resolve_precision
+from common.training import build_checkpoint_callbacks, resolve_precision
 from common.visualization import SampleGridCallback
 
 CIFAR10_IMAGE_SHAPE = (3, 32, 32)
@@ -201,19 +200,7 @@ def build_trainer(args, logging_timestamp: Optional[int] = None) -> Trainer:
         log_dir = base_dir / "vanilla_ign" / str(ts)
         run_name = f"IGN_vanilla_{ts}"
 
-    callbacks = [
-        ModelCheckpoint(
-            monitor="val/loss",
-            mode="min",
-            dirpath=str(ckpt_dir),
-            filename="best_checkpoint",
-            save_top_k=1,
-            save_last=True,
-            enable_version_counter=False,
-            every_n_epochs=1,
-            verbose=True,
-        )
-    ]
+    callbacks = build_checkpoint_callbacks(ckpt_dir=ckpt_dir, monitor="val/loss", mode="min")
 
     if args.sample_every_n_epochs > 0:
         callbacks.append(

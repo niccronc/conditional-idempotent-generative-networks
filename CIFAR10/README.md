@@ -46,14 +46,14 @@ PYTORCH_ENABLE_MPS_FALLBACK=1 python main.py -c channel -ld 128 -id 512 -ed 32 -
 Run from inside `CIFAR10/`:
 ```bash
 # Vanilla IGN (best validation-loss checkpoint)
-PYTORCH_ENABLE_MPS_FALLBACK=1 python evaluate.py --ckpt checkpoints_vanilla_ign/<ts>/best_checkpoint.ckpt -c none -ld 96 -id 512 -d --out-dir eval_outputs/vanilla_best
+PYTORCH_ENABLE_MPS_FALLBACK=1 python evaluate.py --ckpt checkpoints_vanilla_ign/<ts>/best.ckpt -c none -ld 96 -id 512 -d --out-dir eval_outputs/vanilla_best
 
 # Vanilla IGN (final-epoch checkpoint)
 PYTORCH_ENABLE_MPS_FALLBACK=1 python evaluate.py --ckpt checkpoints_vanilla_ign/<ts>/last.ckpt -c none -ld 96 -id 512 -d --out-dir eval_outputs/vanilla_last
 
 # Channel-conditioned CIGN (Overall 10k FID + per-class WCFID + 5x10 RGB grid)
-PYTORCH_ENABLE_MPS_FALLBACK=1 python evaluate.py --ckpt checkpoints_with_channel_conditioning/<ts>/best_checkpoint.ckpt -c channel -ld 96 -id 512 -ed 32 -d --out-dir eval_outputs/channel_best
+PYTORCH_ENABLE_MPS_FALLBACK=1 python evaluate.py --ckpt checkpoints_with_channel_conditioning/<ts>/best.ckpt -c channel -ld 96 -id 512 -ed 32 -d --out-dir eval_outputs/channel_best
 
 # Filter-conditioned CIGN (Overall 10k FID + per-class WCFID + 5x10 RGB grid)
-PYTORCH_ENABLE_MPS_FALLBACK=1 python evaluate.py --ckpt checkpoints_with_filter_conditioning/<ts>/best_checkpoint.ckpt -c filter -ld 96 -id 512 -ed 32 -d --out-dir eval_outputs/filter_best
+PYTORCH_ENABLE_MPS_FALLBACK=1 python evaluate.py --ckpt checkpoints_with_filter_conditioning/<ts>/best.ckpt -c filter -ld 96 -id 512 -ed 32 -d --out-dir eval_outputs/filter_best
 ```
