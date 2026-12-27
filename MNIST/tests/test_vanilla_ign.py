@@ -67,7 +67,7 @@ def test_vanilla_ign_cli_and_end_to_end_cpu_training_smoke(tmp_path):
             "1",
             "--out-dir",
             str(tmp_path),
-            "--sample-every-n-epochs",
+            "--sample-generation-every-n-epochs",
             "1",
         ]
     )

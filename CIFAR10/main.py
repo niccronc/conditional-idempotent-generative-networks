@@ -74,17 +74,6 @@ def argument_parser(argv: Optional[Sequence[str]] = None):
         default=0.0,
     )
     parser.add_argument(
-        "--no-hflip",
-        action="store_true",
-        help="Disable RandomHorizontalFlip augmentation on training images",
-    )
-    parser.add_argument(
-        "--clamp-prior",
-        action="store_true",
-        help="Clamp sampled Gaussian prior noise to [-1, 1] (default: unclamped N(0, 1))",
-    )
-    parser.add_argument("--strategy", type=str, help="Lightning Trainer strategy", default="auto")
-    parser.add_argument(
         "--precision",
         type=str,
         help="Trainer precision ('auto' uses '16-mixed' on CUDA, '32-true' otherwise)",
@@ -103,13 +92,13 @@ def argument_parser(argv: Optional[Sequence[str]] = None):
         default=None,
     )
     parser.add_argument(
-        "--tight-clamp-ratio",
+        "--tightness-loss-ratio-cap",
         type=float,
-        help="Optional Shocher et al. tanh tightness clamp ratio a (e.g. 1.5); None disables clamping",
+        help="Optional Shocher et al. tanh tightness loss ratio cap a (e.g. 1.5); None disables capping",
         default=None,
     )
     parser.add_argument(
-        "--sample-every-n-epochs",
+        "--sample-generation-every-n-epochs",
         type=int,
         help="Save a fixed-noise RGB sample grid every N epochs (0 disables)",
         default=5,
@@ -124,7 +113,7 @@ def load_data(args):
         download=args.download,
         data_root=args.data_root,
         noise_std=args.noise_std,
-        horizontal_flip=not args.no_hflip,
+        horizontal_flip=True,
     )
 
 
@@ -142,9 +131,8 @@ def initialize_model(args):
             lrec_w=args.lrec_w,
             lidem_w=args.lidem_noise_w,
             ltight_w=args.ltight_noise_w,
-            clamp_prior=args.clamp_prior,
             image_shape=CIFAR10_IMAGE_SHAPE,
-            tight_clamp_ratio=args.tight_clamp_ratio,
+            tightness_loss_ratio_cap=args.tightness_loss_ratio_cap,
         )
 
     prior = torch.distributions.Normal(
@@ -180,9 +168,8 @@ def initialize_model(args):
         ltight_mismatch_w=args.ltight_mismatch_w,
         num_classes=CIFAR10_NUM_CLASSES,
         num_mismatches=args.num_mismatches,
-        clamp_prior=args.clamp_prior,
         image_shape=CIFAR10_IMAGE_SHAPE,
-        tight_clamp_ratio=args.tight_clamp_ratio,
+        tightness_loss_ratio_cap=args.tightness_loss_ratio_cap,
     )
 
 
@@ -202,22 +189,22 @@ def build_trainer(args, logging_timestamp: Optional[int] = None) -> Trainer:
 
     callbacks = build_checkpoint_callbacks(ckpt_dir=ckpt_dir, monitor="val/loss", mode="min")
 
-    if args.sample_every_n_epochs > 0:
+    if args.sample_generation_every_n_epochs > 0:
         callbacks.append(
             SampleGridCallback(
                 output_dir=log_dir / "samples",
-                every_n_epochs=args.sample_every_n_epochs,
+                every_n_epochs=args.sample_generation_every_n_epochs,
                 conditional=is_conditional,
                 num_classes=CIFAR10_NUM_CLASSES,
                 samples_per_class=5,
                 n_samples=25,
                 image_shape=CIFAR10_IMAGE_SHAPE,
-                clamp_range=(-1.0, 1.0) if args.clamp_prior else None,
+                clamp_range=None,
             )
         )
 
     return Trainer(
-        strategy=args.strategy,
+        strategy="auto",
         accelerator="auto",
         precision=resolve_precision(args.precision),
         max_epochs=args.num_epochs,

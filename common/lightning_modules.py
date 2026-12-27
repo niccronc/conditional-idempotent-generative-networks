@@ -34,14 +34,13 @@ class IdempotentNetworkWithConditioning(pl.LightningModule):
         ltight_mismatch_w: float = 1.0,  # tightness loss weight for mismatched samples
         num_classes: int = 10,
         num_mismatches: Optional[int] = None,
-        clamp_prior: bool = True,
         image_shape: Optional[Sequence[int]] = None,
-        tight_clamp_ratio: Optional[float] = None,
+        tightness_loss_ratio_cap: Optional[float] = None,
     ):
         super().__init__()
-        if tight_clamp_ratio is not None and tight_clamp_ratio <= 0.0:
+        if tightness_loss_ratio_cap is not None and tightness_loss_ratio_cap <= 0.0:
             raise ValueError(
-                f"tight_clamp_ratio must be > 0, got {tight_clamp_ratio}."
+                f"tightness_loss_ratio_cap must be > 0, got {tightness_loss_ratio_cap}."
             )
         self.prior = prior
         self.model = model
@@ -56,10 +55,8 @@ class IdempotentNetworkWithConditioning(pl.LightningModule):
         self.ltight_mismatch_w = ltight_mismatch_w
         self.num_classes = num_classes
         self.num_mismatches = num_mismatches
-        self.tight_clamp_ratio = tight_clamp_ratio
-        self.clamp_range: Optional[Tuple[float, float]] = (
-            (-1.0, 1.0) if clamp_prior else None
-        )
+        self.tightness_loss_ratio_cap = tightness_loss_ratio_cap
+        self.clamp_range: Optional[Tuple[float, float]] = None
         if image_shape is not None:
             self.image_shape: Tuple[int, ...] = tuple(image_shape)
         elif prior is not None:
@@ -116,7 +113,7 @@ class IdempotentNetworkWithConditioning(pl.LightningModule):
             self(fnoise_d, y_noise)[0],
             fnoise_d,
             rec_loss_raw=rec_raw,
-            clamp_ratio=self.tight_clamp_ratio,
+            clamp_ratio=self.tightness_loss_ratio_cap,
             criterion=self.criterion,
         )
         l_mismatch_idem = self.lidem_mismatch_w * self.criterion(
@@ -126,7 +123,7 @@ class IdempotentNetworkWithConditioning(pl.LightningModule):
             self(fmismatch_d, y_mismatch)[0],
             fmismatch_d,
             rec_loss_raw=rec_raw,
-            clamp_ratio=self.tight_clamp_ratio,
+            clamp_ratio=self.tightness_loss_ratio_cap,
             criterion=self.criterion,
         )
 
@@ -212,14 +209,13 @@ class VanillaIdempotentNetwork(pl.LightningModule):
         lrec_w: float = 20.0,
         lidem_w: float = 20.0,
         ltight_w: float = 2.5,
-        clamp_prior: bool = True,
         image_shape: Sequence[int] = (1, 28, 28),
-        tight_clamp_ratio: Optional[float] = None,
+        tightness_loss_ratio_cap: Optional[float] = None,
     ):
         super().__init__()
-        if tight_clamp_ratio is not None and tight_clamp_ratio <= 0.0:
+        if tightness_loss_ratio_cap is not None and tightness_loss_ratio_cap <= 0.0:
             raise ValueError(
-                f"tight_clamp_ratio must be > 0, got {tight_clamp_ratio}."
+                f"tightness_loss_ratio_cap must be > 0, got {tightness_loss_ratio_cap}."
             )
         self.model = model
         self.model_copy = freeze_model(deepcopy(model))
@@ -229,10 +225,8 @@ class VanillaIdempotentNetwork(pl.LightningModule):
         self.lrec_w = lrec_w
         self.lidem_w = lidem_w
         self.ltight_w = ltight_w
-        self.tight_clamp_ratio = tight_clamp_ratio
-        self.clamp_range: Optional[Tuple[float, float]] = (
-            (-1.0, 1.0) if clamp_prior else None
-        )
+        self.tightness_loss_ratio_cap = tightness_loss_ratio_cap
+        self.clamp_range: Optional[Tuple[float, float]] = None
         self.image_shape = tuple(image_shape)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
@@ -273,7 +267,7 @@ class VanillaIdempotentNetwork(pl.LightningModule):
             self(fnoise_d),
             fnoise_d,
             rec_loss_raw=rec_raw,
-            clamp_ratio=self.tight_clamp_ratio,
+            clamp_ratio=self.tightness_loss_ratio_cap,
             criterion=self.criterion,
         )
 

@@ -29,7 +29,7 @@ def test_cifar10_end_to_end_cpu_training_smoke(conditioning, tmp_path):
             "1",
             "--num-mismatches",
             "2",
-            "--sample-every-n-epochs",
+            "--sample-generation-every-n-epochs",
             "0",
             "--out-dir",
             str(tmp_path),

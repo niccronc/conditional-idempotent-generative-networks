@@ -2,12 +2,13 @@ import torch
 import torch.nn as nn
 
 class DiscriminatorWithChannelConditioning(nn.Module):
-    def __init__(self, input_channels=1, latent_dim=64, output_dim=512, embedding_dim=5, num_classes=10):
+    def __init__(self, input_channels=1, latent_dim=64, output_dim=512, embedding_dim=5, dropout_prob=0.15, num_classes=10):
         super(DiscriminatorWithChannelConditioning, self).__init__()
         self.input_channels = input_channels
         self.latent_dim = latent_dim
         self.output_dim = output_dim
         self.embedding_dim = embedding_dim
+        self.dropout_prob = dropout_prob
         self.num_classes = num_classes
 
         # image layers
@@ -21,11 +22,11 @@ class DiscriminatorWithChannelConditioning(nn.Module):
         self.conv_4 = nn.Conv2d(self.latent_dim * 4 + 1, self.latent_dim * 8, 4, 2, 1, bias=False)
         self.conv_5 = nn.Conv2d(self.latent_dim * 8 + 1, self.output_dim, 2, 1, 0, bias=False)
 
-        self.dropout_1 = nn.Dropout(0.15)
-        self.dropout_2 = nn.Dropout(0.15)
-        self.dropout_3 = nn.Dropout(0.15)
-        self.dropout_4 = nn.Dropout(0.15)
-        self.dropout_5 = nn.Dropout(0.15)
+        self.dropout_1 = nn.Dropout(self.dropout_prob)
+        self.dropout_2 = nn.Dropout(self.dropout_prob)
+        self.dropout_3 = nn.Dropout(self.dropout_prob)
+        self.dropout_4 = nn.Dropout(self.dropout_prob)
+        self.dropout_5 = nn.Dropout(self.dropout_prob)
 
         self.batch_norm_1 = nn.BatchNorm2d(self.latent_dim)
         self.batch_norm_2 = nn.BatchNorm2d(self.latent_dim * 2)
