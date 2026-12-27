@@ -17,7 +17,7 @@ from common.ops import (
     batch_channel_wise_2d_convolution,
     batch_channel_wise_2d_transpose_convolution,
 )
-from common.training import create_mismatched_pairs, sample_prior
+from common.training import clamped_tightness_loss, create_mismatched_pairs, sample_prior
 from common.transforms import AddGaussianNoise, RescaleToMinusOneOne
 from common.visualization import SampleGridCallback, save_image_grid
 
@@ -156,3 +156,63 @@ def test_training_helpers_smoke():
     xm, ym = create_mismatched_pairs(z, torch.tensor([1, 7]), num_classes=10, num_mismatches=9)
     assert xm.shape == (18, 3, 32, 32)
     assert ym.shape == (18,)
+
+
+def test_clamped_tightness_loss_bounds_outliers_and_detaches_rec():
+    criterion = nn.L1Loss()
+    rec_raw = torch.tensor(0.1, requires_grad=True)
+    target = torch.zeros(2, 3, 4, 4)
+    # Sample 0 has tiny error (0.02 << 0.15), sample 1 has huge outlier error (1.5 >> 0.15)
+    pred = torch.zeros(2, 3, 4, 4)
+    pred[0].fill_(0.02)
+    pred[1].fill_(1.5)
+    pred.requires_grad_(True)
+
+    # None matches exact unclamped criterion
+    unclamped = clamped_tightness_loss(pred, target, rec_raw, clamp_ratio=None, criterion=criterion)
+    assert torch.allclose(unclamped, criterion(pred, target))
+
+    # Ratio a=1.5 bounds each sample strictly below a * rec_raw = 0.15
+    clamped = clamped_tightness_loss(pred, target, rec_raw, clamp_ratio=1.5, criterion=criterion)
+    assert clamped.item() < 1.5 * rec_raw.item()
+    assert clamped.item() < unclamped.item()
+
+    clamped.backward()
+    # Zero gradient leaks back into rec_raw
+    assert rec_raw.grad is None
+    # Healthy sample keeps strong gradient while outlier sample gradient saturates near 0
+    grad_healthy = pred.grad[0].abs().mean().item()
+    grad_outlier = pred.grad[1].abs().mean().item()
+    assert grad_healthy > 100.0 * grad_outlier
+
+    with pytest.raises(ValueError, match="tight_clamp_ratio must be > 0"):
+        clamped_tightness_loss(pred.detach(), target, rec_raw.detach(), clamp_ratio=0.0, criterion=criterion)
+
+
+def test_lightning_modules_accept_tight_clamp_ratio():
+    x = torch.randn(4, 3, 32, 32).clamp(-1.0, 1.0)
+    y = torch.tensor([0, 1, 2, 3])
+
+    cign = IdempotentNetworkWithConditioning(
+        prior=None,
+        model=_TinyRGBConditionalNet(num_classes=10),
+        num_classes=10,
+        num_mismatches=2,
+        clamp_prior=False,
+        image_shape=(3, 32, 32),
+        tight_clamp_ratio=1.5,
+    )
+    c_losses = cign.get_losses(x, y)
+    assert all(torch.isfinite(loss) for loss in c_losses)
+
+    vign = VanillaIdempotentNetwork(
+        model=_TinyRGBUnconditionalNet(),
+        clamp_prior=False,
+        image_shape=(3, 32, 32),
+        tight_clamp_ratio=1.5,
+    )
+    v_losses = vign.get_losses(x)
+    assert all(torch.isfinite(loss) for loss in v_losses)
+
+    with pytest.raises(ValueError, match="tight_clamp_ratio must be > 0"):
+        VanillaIdempotentNetwork(model=_TinyRGBUnconditionalNet(), tight_clamp_ratio=-1.0)

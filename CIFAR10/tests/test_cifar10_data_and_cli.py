@@ -70,17 +70,29 @@ def test_cli_defaults_and_larger_capacity_override():
     assert defaults.noise_std == pytest.approx(0.0)
     assert defaults.no_hflip is False
     assert defaults.clamp_prior is False
+    assert defaults.tight_clamp_ratio is None
     assert defaults.num_mismatches is None
     assert defaults.sample_every_n_epochs == 5
 
-    # Switching to larger capacity (ld=128) + noise injection purely via CLI
+    # Switching to larger capacity (ld=128) + noise injection + tightness clamp purely via CLI
     large = cifar_main.argument_parser(
-        ["-c", "filter", "-ld", "128", "--noise-std", "0.05", "--clamp-prior"]
+        [
+            "-c",
+            "filter",
+            "-ld",
+            "128",
+            "--noise-std",
+            "0.05",
+            "--clamp-prior",
+            "--tight-clamp-ratio",
+            "1.5",
+        ]
     )
     assert large.conditioning == "filter"
     assert large.latent_dim == 128
     assert large.noise_std == pytest.approx(0.05)
     assert large.clamp_prior is True
+    assert large.tight_clamp_ratio == pytest.approx(1.5)
 
 
 @pytest.mark.parametrize(
@@ -95,7 +107,20 @@ def test_initialize_model_all_three_modes(
     conditioning, expected_module_cls, expected_net_cls
 ):
     args = cifar_main.argument_parser(
-        ["-c", conditioning, "-ld", "8", "-id", "16", "-ed", "4", "--dropout", "0.2"]
+        [
+            "-c",
+            conditioning,
+            "-ld",
+            "8",
+            "-id",
+            "16",
+            "-ed",
+            "4",
+            "--dropout",
+            "0.2",
+            "--tight-clamp-ratio",
+            "1.5",
+        ]
     )
     module = cifar_main.initialize_model(args)
 
@@ -103,6 +128,7 @@ def test_initialize_model_all_three_modes(
     assert isinstance(module.model, expected_net_cls)
     assert module.image_shape == (3, 32, 32)
     assert module.clamp_range is None
+    assert module.tight_clamp_ratio == pytest.approx(1.5)
     assert module.model.discriminator.dropout_1.p == pytest.approx(0.2)
 
 

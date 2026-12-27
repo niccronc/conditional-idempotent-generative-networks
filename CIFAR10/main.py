@@ -104,6 +104,12 @@ def argument_parser(argv: Optional[Sequence[str]] = None):
         default=None,
     )
     parser.add_argument(
+        "--tight-clamp-ratio",
+        type=float,
+        help="Optional Shocher et al. tanh tightness clamp ratio a (e.g. 1.5); None disables clamping",
+        default=None,
+    )
+    parser.add_argument(
         "--sample-every-n-epochs",
         type=int,
         help="Save a fixed-noise RGB sample grid every N epochs (0 disables)",
@@ -139,6 +145,7 @@ def initialize_model(args):
             ltight_w=args.ltight_noise_w,
             clamp_prior=args.clamp_prior,
             image_shape=CIFAR10_IMAGE_SHAPE,
+            tight_clamp_ratio=args.tight_clamp_ratio,
         )
 
     prior = torch.distributions.Normal(
@@ -176,6 +183,7 @@ def initialize_model(args):
         num_mismatches=args.num_mismatches,
         clamp_prior=args.clamp_prior,
         image_shape=CIFAR10_IMAGE_SHAPE,
+        tight_clamp_ratio=args.tight_clamp_ratio,
     )
 
 
