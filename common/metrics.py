@@ -1,6 +1,6 @@
 """In-memory multi-scale Fréchet Inception Distance (FID) utilities using pytorch-fid."""
 
-from typing import Dict, Iterable, List, Optional, Sequence, Tuple
+from typing import Dict, Iterable, Iterator, List, Optional, Sequence, Tuple, Union
 
 import numpy as np
 from pytorch_fid.inception import InceptionV3
@@ -205,3 +205,241 @@ def summarize_per_class_fid(
             "max": float(np.max(values)),
         }
     return summary
+
+
+class MultiScaleFIDMetric:
+    """Pluggable multi-scale FID calculator for :class:`common.training.MetricCallback`.
+
+    Computes ``{f"{metric_prefix}_{dim}": fid}`` across any requested InceptionV3
+    feature dimensions in a single forward pass:
+    - Real validation statistics ``(mu_real, sigma_real)`` are computed lazily once
+      and cached (retaining only summary statistics, never raw image tensors).
+    - Fake images are generated from a deterministic CPU ``torch.Generator`` seeded
+      with ``seed`` on every call so the exact same noise vectors and class labels
+      are evaluated at every epoch.
+    - When ``feature_extractor`` is constructed internally, it is moved back to CPU
+      after each check so InceptionV3 does not occupy GPU/MPS memory during training.
+    """
+
+    def __init__(
+        self,
+        dims: Sequence[int] = (64, 192, 768, 2048),
+        samples_per_class: int = 250,
+        num_samples: Optional[int] = None,
+        batch_size: int = 128,
+        conditional: bool = False,
+        num_classes: int = 10,
+        image_shape: Sequence[int] = (3, 32, 32),
+        seed: int = 42,
+        metric_prefix: str = "val/fid",
+        real_dataloader: Optional[Iterable] = None,
+        max_real_samples: Optional[int] = None,
+        value_range: Tuple[float, float] = (-1.0, 1.0),
+        quantize_uint8: bool = True,
+        feature_extractor: Optional[nn.Module] = None,
+        device: Optional[Union[str, torch.device]] = None,
+    ):
+        dims_tuple = tuple(dims)
+        if not dims_tuple:
+            raise ValueError("dims must be a non-empty sequence of integers.")
+        if batch_size <= 0:
+            raise ValueError(f"batch_size must be > 0, got {batch_size}.")
+        if conditional and num_classes < 1:
+            raise ValueError(
+                f"num_classes must be >= 1 when conditional=True, got {num_classes}."
+            )
+        if conditional or num_samples is None:
+            if samples_per_class <= 0:
+                raise ValueError(
+                    f"samples_per_class must be > 0, got {samples_per_class}."
+                )
+        if num_samples is not None and num_samples <= 0:
+            raise ValueError(f"num_samples must be > 0, got {num_samples}.")
+        if max_real_samples is not None and max_real_samples <= 0:
+            raise ValueError(
+                f"max_real_samples must be > 0, got {max_real_samples}."
+            )
+
+        self.dims = dims_tuple
+        self.samples_per_class = samples_per_class
+        self.conditional = conditional
+        self.num_classes = num_classes
+        self.total_samples = (
+            samples_per_class * num_classes
+            if conditional or num_samples is None
+            else num_samples
+        )
+        self.batch_size = batch_size
+        self.image_shape = tuple(image_shape)
+        self.seed = seed
+        self.metric_prefix = metric_prefix
+        self.real_dataloader = real_dataloader
+        self.max_real_samples = max_real_samples
+        self.value_range = value_range
+        self.quantize_uint8 = quantize_uint8
+        self._extractor = feature_extractor
+        self._owns_extractor = feature_extractor is None
+        self.device = device
+        self._real_stats: Optional[Dict[int, Tuple[np.ndarray, np.ndarray]]] = None
+
+    def reset_cache(self) -> None:
+        """Clear cached real validation activation statistics."""
+        self._real_stats = None
+
+    def _resolve_target_device_and_dtype(
+        self, pl_module: nn.Module
+    ) -> Tuple[torch.device, torch.dtype]:
+        first_param = next(pl_module.parameters(), None)
+        dtype = (
+            first_param.dtype
+            if first_param is not None and first_param.is_floating_point()
+            else torch.float32
+        )
+        if self.device is not None:
+            target_device = (
+                resolve_device(self.device)
+                if isinstance(self.device, str)
+                else self.device
+            )
+        elif first_param is not None:
+            target_device = first_param.device
+        else:
+            target_device = torch.device("cpu")
+        return target_device, dtype
+
+    def _resolve_real_dataloader(
+        self, trainer, real_dataloader: Optional[Iterable]
+    ) -> Iterable:
+        candidate = (
+            real_dataloader if real_dataloader is not None else self.real_dataloader
+        )
+        from_trainer = False
+        if candidate is None and trainer is not None:
+            candidate = getattr(trainer, "val_dataloaders", None)
+            from_trainer = True
+        if candidate is None:
+            raise ValueError(
+                "No real validation dataloader available for MultiScaleFIDMetric. "
+                "Pass real_dataloader or provide val_dataloaders to Trainer.fit()."
+            )
+        if hasattr(candidate, "iterables"):
+            candidate = candidate.iterables
+        if from_trainer and isinstance(candidate, (list, tuple)):
+            if not candidate:
+                raise ValueError("Empty val_dataloaders sequence.")
+            candidate = candidate[0]
+        return candidate
+
+    def _iter_real_images(self, dataloader: Iterable) -> Iterator[torch.Tensor]:
+        seen = 0
+        for batch in dataloader:
+            images = batch[0] if isinstance(batch, (tuple, list)) else batch
+            if self.max_real_samples is not None:
+                remaining = self.max_real_samples - seen
+                if remaining <= 0:
+                    break
+                if images.shape[0] > remaining:
+                    images = images[:remaining]
+            seen += images.shape[0]
+            yield images
+
+    @torch.no_grad()
+    def _iter_fake_images(
+        self,
+        pl_module: nn.Module,
+        device: torch.device,
+        dtype: torch.dtype,
+    ) -> Iterator[torch.Tensor]:
+        gen = torch.Generator(device="cpu").manual_seed(self.seed)
+        if self.conditional:
+            all_labels = torch.arange(
+                self.num_classes, dtype=torch.long
+            ).repeat_interleave(self.samples_per_class)
+            offset = 0
+            while offset < self.total_samples:
+                cur = min(self.batch_size, self.total_samples - offset)
+                z = torch.randn(
+                    (cur, *self.image_shape), generator=gen, dtype=torch.float32
+                ).to(device=device, dtype=dtype)
+                y = all_labels[offset : offset + cur].to(device=device)
+                out = pl_module(z, y)
+                yield out[0] if isinstance(out, tuple) else out
+                offset += cur
+        else:
+            remaining = self.total_samples
+            while remaining > 0:
+                cur = min(self.batch_size, remaining)
+                z = torch.randn(
+                    (cur, *self.image_shape), generator=gen, dtype=torch.float32
+                ).to(device=device, dtype=dtype)
+                out = pl_module(z)
+                yield out[0] if isinstance(out, tuple) else out
+                remaining -= cur
+
+    @torch.no_grad()
+    def compute(
+        self,
+        pl_module: nn.Module,
+        real_dataloader: Optional[Iterable] = None,
+        trainer=None,
+    ) -> Dict[str, float]:
+        """Compute multi-scale FID dictionary for ``pl_module``."""
+        target_device, dtype = self._resolve_target_device_and_dtype(pl_module)
+
+        if self._extractor is None:
+            self._extractor = build_inception_extractor(
+                dims=self.dims, device=target_device
+            )
+            extractor_device = target_device
+        elif self._owns_extractor:
+            self._extractor = self._extractor.to(target_device)
+            extractor_device = target_device
+        else:
+            ext_param = next(self._extractor.parameters(), None)
+            extractor_device = (
+                ext_param.device if ext_param is not None else target_device
+            )
+
+        was_training = pl_module.training
+        pl_module.eval()
+        try:
+            if self._real_stats is None:
+                loader = self._resolve_real_dataloader(trainer, real_dataloader)
+                real_acts = extract_multiscale_activations(
+                    self._iter_real_images(loader),
+                    self._extractor,
+                    dims=self.dims,
+                    device=extractor_device,
+                    value_range=self.value_range,
+                    quantize_uint8=self.quantize_uint8,
+                )
+                self._real_stats = {
+                    dim: compute_activation_stats(real_acts[dim])
+                    for dim in self.dims
+                }
+
+            fake_acts = extract_multiscale_activations(
+                self._iter_fake_images(pl_module, device=target_device, dtype=dtype),
+                self._extractor,
+                dims=self.dims,
+                device=extractor_device,
+                value_range=self.value_range,
+                quantize_uint8=self.quantize_uint8,
+            )
+
+            scores: Dict[str, float] = {}
+            for dim in self.dims:
+                mu_real, sigma_real = self._real_stats[dim]
+                mu_fake, sigma_fake = compute_activation_stats(fake_acts[dim])
+                scores[f"{self.metric_prefix}_{dim}"] = calculate_frechet_distance(
+                    mu_real, sigma_real, mu_fake, sigma_fake
+                )
+            return scores
+        finally:
+            if was_training:
+                pl_module.train()
+            if self._owns_extractor and self._extractor is not None:
+                self._extractor.to(torch.device("cpu"))
+
+    def __call__(self, trainer, pl_module: nn.Module) -> Dict[str, float]:
+        return self.compute(pl_module=pl_module, trainer=trainer)

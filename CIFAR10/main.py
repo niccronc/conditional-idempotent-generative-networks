@@ -22,11 +22,14 @@ from common.lightning_modules import (
     IdempotentNetworkWithConditioning,
     VanillaIdempotentNetwork,
 )
-from common.training import build_checkpoint_callbacks, resolve_precision
+from common.metrics import MultiScaleFIDMetric
+from common.training import MetricCallback, build_checkpoint_callbacks, resolve_precision
 from common.visualization import SampleGridCallback
 
 CIFAR10_IMAGE_SHAPE = (3, 32, 32)
 CIFAR10_NUM_CLASSES = 10
+CIFAR10_FID_DIMS = (64, 192, 768, 2048)
+CIFAR10_FID_SAMPLES_PER_CLASS = 250
 
 
 def argument_parser(argv: Optional[Sequence[str]] = None):
@@ -101,6 +104,12 @@ def argument_parser(argv: Optional[Sequence[str]] = None):
         "--sample-generation-every-n-epochs",
         type=int,
         help="Save a fixed-noise RGB sample grid every N epochs (0 disables)",
+        default=5,
+    )
+    parser.add_argument(
+        "--metric-every-n-epochs",
+        type=int,
+        help="Evaluate and log validation metrics (multi-scale FID) every N epochs (0 disables)",
         default=5,
     )
     return parser.parse_args(argv)
@@ -200,6 +209,21 @@ def build_trainer(args, logging_timestamp: Optional[int] = None) -> Trainer:
                 n_samples=25,
                 image_shape=CIFAR10_IMAGE_SHAPE,
                 clamp_range=None,
+            )
+        )
+
+    if args.metric_every_n_epochs > 0:
+        callbacks.append(
+            MetricCallback(
+                metric_fn=MultiScaleFIDMetric(
+                    dims=CIFAR10_FID_DIMS,
+                    samples_per_class=CIFAR10_FID_SAMPLES_PER_CLASS,
+                    batch_size=args.batch_size,
+                    conditional=is_conditional,
+                    num_classes=CIFAR10_NUM_CLASSES,
+                    image_shape=CIFAR10_IMAGE_SHAPE,
+                ),
+                every_n_epochs=args.metric_every_n_epochs,
             )
         )
 

@@ -22,6 +22,7 @@ pip install -r requirements.txt && pip install -e .
 - `--num-mismatches`: Mismatched labels per image (`1..9`; default `None` uses all `9`).
 - `--resume`: Checkpoint path (e.g. `last.ckpt`) to resume an interrupted run.
 - `--sample-generation-every-n-epochs`: Save a fixed-noise RGB grid (`5×10` conditional, `5×5` unconditional) every N epochs (default `5`, `0` disables).
+- `--metric-every-n-epochs`: Evaluate and log multi-scale validation metrics (`val/fid_64`, `val/fid_192`, `val/fid_768`, `val/fid_2048` on 250 fixed-seed samples/class = 2,500 total) every N epochs (default `5`, `0` disables). `best.ckpt` continues monitoring `val/loss` by default.
 
 ## Example Training Commands (Apple Silicon MPS)
 Run from inside `CIFAR10/`:

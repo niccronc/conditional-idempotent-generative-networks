@@ -18,7 +18,8 @@ from common.lightning_modules import (
     IdempotentNetworkWithConditioning,
     VanillaIdempotentNetwork,
 )
-from common.training import build_checkpoint_callbacks, resolve_precision
+from common.metrics import DEFAULT_FID_DIMS, MultiScaleFIDMetric
+from common.training import MetricCallback, build_checkpoint_callbacks, resolve_precision
 from common.visualization import SampleGridCallback
 
 
@@ -82,6 +83,12 @@ def argument_parser(argv: Optional[Sequence[str]] = None):
         type=int,
         help="Save a fixed-noise sample grid every N epochs (0 disables)",
         default=5,
+    )
+    parser.add_argument(
+        "--metric-every-n-epochs",
+        type=int,
+        help="Evaluate and log validation metrics (multi-scale FID) every N epochs (0 disables)",
+        default=0,
     )
     return parser.parse_args(argv)
 
@@ -173,6 +180,21 @@ def build_trainer(args, logging_timestamp: Optional[int] = None) -> Trainer:
                 samples_per_class=5,
                 n_samples=25,
                 clamp_range=None,
+            )
+        )
+
+    if args.metric_every_n_epochs > 0:
+        callbacks.append(
+            MetricCallback(
+                metric_fn=MultiScaleFIDMetric(
+                    dims=DEFAULT_FID_DIMS,
+                    samples_per_class=250,
+                    batch_size=args.batch_size,
+                    conditional=is_conditional,
+                    num_classes=10,
+                    image_shape=(1, 28, 28),
+                ),
+                every_n_epochs=args.metric_every_n_epochs,
             )
         )
 

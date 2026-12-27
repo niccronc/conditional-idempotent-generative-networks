@@ -29,6 +29,7 @@ When starting a training job, `main.py` provides the following options:
 17. `--num-mismatches`: Number of mismatched labels sampled per real image (`1..9`; default `None` uses all `9`). Setting `--num-mismatches 2` gives a ~3–4× speedup.
 18. `--tightness-loss-ratio-cap`: Optional Shocher et al. (ICLR 2024) per-sample `tanh` tightness loss ratio cap `a` (e.g., `1.5`; default `None` disables capping).
 19. `--sample-generation-every-n-epochs`: Save a dense 5×10 fixed-noise sample grid every N epochs (`0` disables; default `5`).
+20. `--metric-every-n-epochs`: Evaluate and log multi-scale validation metrics (`val/fid_64`, `val/fid_192`, `val/fid_768` on 250 fixed-seed samples/class = 2,500 total) every N epochs (`0` disables; default `0`). `best.ckpt` continues monitoring `val/loss` by default.
 
 ### Examples (Single-GPU SageMaker Studio Lab T4)
 ```bash
