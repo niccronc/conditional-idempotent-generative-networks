@@ -1,7 +1,6 @@
 """Training entry point for Vanilla IGN and CIGN on CIFAR-10 (32x32 RGB)."""
 
 from argparse import ArgumentParser
-from pathlib import Path
 from time import time
 from typing import Optional, Sequence
 
@@ -23,7 +22,16 @@ from common.lightning_modules import (
     VanillaIdempotentNetwork,
 )
 from common.metrics import MultiScaleFIDMetric
-from common.training import MetricCallback, build_checkpoint_callbacks, resolve_precision
+from common.training import (
+    MetricCallback,
+    RunConfigCallback,
+    build_checkpoint_callbacks,
+    extract_run_config,
+    parse_args_with_explicit,
+    resolve_precision,
+    resolve_resume_args,
+    resolve_run_dirs,
+)
 from common.visualization import SampleGridCallback
 
 CIFAR10_IMAGE_SHAPE = (3, 32, 32)
@@ -32,7 +40,7 @@ CIFAR10_FID_DIMS = (64, 192, 768, 2048)
 CIFAR10_FID_SAMPLES_PER_CLASS = 250
 
 
-def argument_parser(argv: Optional[Sequence[str]] = None):
+def build_argument_parser() -> ArgumentParser:
     parser = ArgumentParser(description="Train Vanilla IGN or CIGN on CIFAR-10 (32x32 RGB)")
     parser.add_argument("-s", "--seed", type=int, help="Random seed", default=0)
     parser.add_argument(
@@ -112,7 +120,11 @@ def argument_parser(argv: Optional[Sequence[str]] = None):
         help="Evaluate and log validation metrics (multi-scale FID) every N epochs (0 disables)",
         default=5,
     )
-    return parser.parse_args(argv)
+    return parser
+
+
+def argument_parser(argv: Optional[Sequence[str]] = None):
+    return build_argument_parser().parse_args(argv)
 
 
 def load_data(args):
@@ -182,21 +194,23 @@ def initialize_model(args):
     )
 
 
-def build_trainer(args, logging_timestamp: Optional[int] = None) -> Trainer:
-    ts = int(time()) if logging_timestamp is None else logging_timestamp
-    base_dir = Path(args.out_dir)
+def build_trainer(
+    args,
+    logging_timestamp: Optional[int] = None,
+    lr_overridden: bool = False,
+) -> Trainer:
     is_conditional = args.conditioning != "none"
-
-    if is_conditional:
-        ckpt_dir = base_dir / f"checkpoints_with_{args.conditioning}_conditioning" / str(ts)
-        log_dir = base_dir / f"{args.conditioning}_conditioning" / str(ts)
-        run_name = f"CIGN_with_{args.conditioning}_conditioning_{ts}"
-    else:
-        ckpt_dir = base_dir / "checkpoints_vanilla_ign" / str(ts)
-        log_dir = base_dir / "vanilla_ign" / str(ts)
-        run_name = f"IGN_vanilla_{ts}"
+    ckpt_dir, log_dir, run_name, tb_version = resolve_run_dirs(
+        args, logging_timestamp=logging_timestamp
+    )
 
     callbacks = build_checkpoint_callbacks(ckpt_dir=ckpt_dir, monitor="val/loss", mode="min")
+    callbacks.append(
+        RunConfigCallback(
+            run_config=extract_run_config(args),
+            override_lr=args.learning_rate if lr_overridden else None,
+        )
+    )
 
     if args.sample_generation_every_n_epochs > 0:
         callbacks.append(
@@ -232,21 +246,28 @@ def build_trainer(args, logging_timestamp: Optional[int] = None) -> Trainer:
         accelerator="auto",
         precision=resolve_precision(args.precision),
         max_epochs=args.num_epochs,
-        logger=TensorBoardLogger(str(log_dir), name=run_name),
+        logger=TensorBoardLogger(str(log_dir), name=run_name, version=tb_version),
         callbacks=callbacks,
     )
 
 
-def train_model(args, model, train_dataloader, val_dataloader):
-    logging_timestamp = int(time())
-    print(f"timestamp used for logging is {logging_timestamp}")
-    trainer = build_trainer(args, logging_timestamp=logging_timestamp)
+def train_model(args, model, train_dataloader, val_dataloader, lr_overridden: bool = False):
+    logging_timestamp = None if args.resume else int(time())
+    if args.resume:
+        print(f"resuming run in checkpoint directory {args.resume}")
+    else:
+        print(f"timestamp used for logging is {logging_timestamp}")
+    trainer = build_trainer(
+        args, logging_timestamp=logging_timestamp, lr_overridden=lr_overridden
+    )
     print("starting to train the model")
     trainer.fit(model, train_dataloader, val_dataloader, ckpt_path=args.resume)
 
 
 def main(argv: Optional[Sequence[str]] = None):
-    args = argument_parser(argv)
+    parser = build_argument_parser()
+    args, explicit_keys = parse_args_with_explicit(parser, argv)
+    args, lr_overridden = resolve_resume_args(args, explicit_keys)
     print(f"parsed arguments as {args}")
 
     pl.seed_everything(args.seed)
@@ -257,7 +278,7 @@ def main(argv: Optional[Sequence[str]] = None):
     model = initialize_model(args)
     print("initialized model")
 
-    train_model(args, model, train_loader, val_loader)
+    train_model(args, model, train_loader, val_loader, lr_overridden=lr_overridden)
 
 
 if __name__ == "__main__":

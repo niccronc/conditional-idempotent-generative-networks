@@ -24,7 +24,7 @@ When starting a training job, `main.py` provides the following options:
 12. `--data-root`: Dataset cache directory (default `mnist`).
 13. `--out-dir`: Base directory for checkpoints, TensorBoard logs, and sample grids (default `.`).
 14. `--precision`: Training precision (`auto` selects `16-mixed` on CUDA and `32-true` otherwise).
-15. `--resume`: Checkpoint path (e.g. `last.ckpt`) to resume an interrupted run.
+15. `--resume`: Checkpoint path (e.g. `checkpoints_vanilla_ign/<run_id>/last.ckpt`) to resume in place. Auto-restores all saved `run_config` settings, reuses the checkpoint's directory (preserving `best.ckpt` continuity and appending to TensorBoard `version_0`), rejects conflicting immutable flags, and allows overriding mutable flags (`-e`, `-lr`, `-b`, etc.).
 16. `--lrec-w`, `--lidem-noise-w`, `--ltight-noise-w`, `--lidem-mismatch-w`, `--ltight-mismatch-w`: Loss term weights (defaults `20.0`, `20.0`, `2.5`, `3.0`, `1.0`).
 17. `--num-mismatches`: Number of mismatched labels sampled per real image (`1..9`; default `None` uses all `9`). Setting `--num-mismatches 2` gives a ~3–4× speedup.
 18. `--tightness-loss-ratio-cap`: Optional Shocher et al. (ICLR 2024) per-sample `tanh` tightness loss ratio cap `a` (e.g., `1.5`; default `None` disables capping).
