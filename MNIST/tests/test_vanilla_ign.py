@@ -9,6 +9,7 @@ from torch.utils.data import DataLoader, TensorDataset
 from MNIST import main as train_main
 from MNIST.CIGN_channel.model_with_channel_conditioning import CIGNWithChannelConditioning
 from MNIST.IGN_vanilla.model import VanillaIGN
+from common.config import default_mnist_config
 from common.lightning_modules import VanillaIdempotentNetwork
 from common.visualization import SampleGridCallback
 
@@ -48,37 +49,25 @@ def test_vanilla_ign_generate_n_no_grad():
     assert torch.isfinite(samples).all()
 
 
-def test_vanilla_ign_cli_and_end_to_end_cpu_training_smoke(tmp_path):
+def test_vanilla_ign_config_and_end_to_end_cpu_training_smoke(tmp_path):
     pl.seed_everything(0)
 
-    args = train_main.argument_parser(
-        [
-            "-c",
-            "none",
-            "-ld",
-            "8",
-            "-id",
-            "16",
-            "-lr",
-            "1e-3",
-            "-b",
-            "4",
-            "-e",
-            "1",
-            "--out-dir",
-            str(tmp_path),
-            "--sample-generation-every-n-epochs",
-            "1",
-        ]
-    )
-    args.image_size = 28
+    config = default_mnist_config()
+    config.conditioning = "none"
+    config.latent_dim = 8
+    config.intermediate_dim = 16
+    config.learning_rate = 1e-3
+    config.batch_size = 4
+    config.num_epochs = 1
+    config.out_dir = str(tmp_path)
+    config.sample_generation_every_n_epochs = 1
 
-    module = train_main.initialize_model(args)
+    module = train_main.initialize_model(config)
     assert isinstance(module, VanillaIdempotentNetwork)
     assert isinstance(module.model, VanillaIGN)
 
     # Verify build_trainer wires an unconditional SampleGridCallback
-    built_trainer = train_main.build_trainer(args, logging_timestamp=99999)
+    built_trainer = train_main.build_trainer(config, logging_timestamp=99999)
     grid_cbs = [cb for cb in built_trainer.callbacks if isinstance(cb, SampleGridCallback)]
     assert len(grid_cbs) == 1
     assert grid_cbs[0].conditional is False

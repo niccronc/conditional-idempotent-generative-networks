@@ -1,0 +1,34 @@
+seed: 0
+
+model:
+  conditioning: channel
+  latent_dim: 96
+  intermediate_dim: 512
+  embedding_dim: 32
+  dropout: 0.15
+
+loss:
+  lrec_w: 20.0
+  lidem_noise_w: 20.0
+  ltight_noise_w: 2.5
+  lidem_mismatch_w: 3.0
+  ltight_mismatch_w: 1.0
+  tightness_loss_ratio_cap: 1.5
+  num_mismatches: null
+
+data:
+  data_root: cifar10
+  download: true
+  batch_size: 128
+  num_workers: 4
+  noise_std: 0.0
+
+training:
+  learning_rate: 1.0e-4
+  num_epochs: 100
+  precision: auto
+  out_dir: "."
+
+callbacks:
+  sample_generation_every_n_epochs: 5
+  metric_every_n_epochs: 5
