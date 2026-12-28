@@ -20,7 +20,7 @@ pip install -r requirements.txt && pip install -e .
 - `--precision`: Training precision (`auto` selects `16-mixed` on CUDA and `32-true` otherwise).
 - `--tightness-loss-ratio-cap`: Optional Shocher et al. (ICLR 2024) per-sample `tanh` tightness loss ratio cap `a` (e.g., `1.5`; default `None` disables capping).
 - `--num-mismatches`: Mismatched labels per image (`1..9`; default `None` uses all `9`).
-- `--resume`: Checkpoint path (e.g. `last.ckpt`) to resume an interrupted run.
+- `--resume`: Checkpoint path (e.g. `checkpoints_vanilla_ign/<run_id>/last.ckpt`) to resume in place. Auto-restores all saved `run_config` settings (architecture, loss weights, seed, workers, callbacks), reuses the checkpoint's directory (preserving `best.ckpt` continuity and appending to TensorBoard `version_0`), rejects conflicting immutable flags, and allows overriding mutable flags (e.g. `-e`, `-lr`, `-b`, `--metric-every-n-epochs`).
 - `--sample-generation-every-n-epochs`: Save a fixed-noise RGB grid (`5×10` conditional, `5×5` unconditional) every N epochs (default `5`, `0` disables).
 - `--metric-every-n-epochs`: Evaluate and log multi-scale validation metrics (`val/fid_64`, `val/fid_192`, `val/fid_768`, `val/fid_2048` on 250 fixed-seed samples/class = 2,500 total) every N epochs (default `5`, `0` disables). `best.ckpt` continues monitoring `val/loss` by default.
 
