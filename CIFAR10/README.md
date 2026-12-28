@@ -16,7 +16,7 @@ pip install -r requirements.txt && pip install -e .
 - `configs/channel_cign.yaml`: Channel-conditioned CIGN (`ld=96, id=512, ed=32`, ~15.7M params).
 - `configs/filter_cign.yaml`: Filter-conditioned CIGN (`ld=96, id=512, ed=32`, ~2.8M params).
 
-All YAML fields are grouped into `seed`, `monitor` (`metric`, `mode`, `metric_every_n_epochs` — shared by `best.ckpt` and `early_stopping`), `model`, `loss`, `data`, `training`, `callbacks` (`sample_generation_every_n_epochs`), and `early_stopping` (`patience`, `min_delta`; `patience: 0` disables). Reference CIFAR-10 configs monitor `val/fid_2048` (`mode: min`, `metric_every_n_epochs: 5`, `patience: 5` = 25 epochs without improvement, evaluated on 250 fixed-seed samples/class = 2,500 total). Training images also apply runtime `RandomHorizontalFlip(p=0.5)`.
+All YAML fields are grouped into `seed`, `monitor` (`metric`, `mode`, `metric_every_n_epochs` — shared by `best.ckpt` and `early_stopping`), `model`, `loss`, `data`, `training`, `callbacks` (`sample_generation_every_n_epochs`), and `early_stopping` (`patience`, `min_delta`; `patience: 0` disables). Reference CIFAR-10 CIGN configs monitor `val/fid_2048` every epoch (`mode: min`, `metric_every_n_epochs: 1`, `patience: 8`, `num_mismatches: 3`, evaluated on 250 fixed-seed samples/class = 2,500 total). Training images also apply runtime `RandomHorizontalFlip(p=0.5)`.
 
 ## Example Training Commands (Apple Silicon MPS)
 Run from inside `CIFAR10/`:

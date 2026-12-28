@@ -3,7 +3,7 @@ seed: 0
 monitor:
   metric: val/fid_2048
   mode: min
-  metric_every_n_epochs: 5
+  metric_every_n_epochs: 1
 
 model:
   conditioning: filter
@@ -19,7 +19,7 @@ loss:
   lidem_mismatch_w: 3.0
   ltight_mismatch_w: 1.0
   tightness_loss_ratio_cap: 1.5
-  num_mismatches: null
+  num_mismatches: 3
 
 data:
   data_root: cifar10
@@ -38,5 +38,5 @@ callbacks:
   sample_generation_every_n_epochs: 5
 
 early_stopping:
-  patience: 5
+  patience: 8
   min_delta: 0.0
