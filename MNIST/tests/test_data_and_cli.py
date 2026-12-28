@@ -13,11 +13,13 @@ from MNIST import main as train_main
 from MNIST.CIGN_channel.model_with_channel_conditioning import CIGNWithChannelConditioning
 from MNIST.CIGN_filter.model_with_filter_conditioning import CIGNWithFilterConditioning
 from MNIST.data import build_mnist_transforms
+from common.config import default_mnist_config, load_train_config
 from common.lightning_modules import IdempotentNetworkWithConditioning
 from common.metrics import MultiScaleFIDMetric
-from common.training import MetricCallback, resolve_precision
+from common.training import MetricCallback, RunConfigCallback, resolve_precision
 from common.transforms import AddGaussianNoise, RescaleToMinusOneOne
 from common.visualization import SampleGridCallback, save_image_grid
+import yaml
 
 
 def test_transforms_are_picklable_and_bounded():
@@ -146,34 +148,32 @@ def test_sample_grid_callback_unconditional_during_training(tmp_path):
         assert img.size == (5 * 28 + 6 * 2, 5 * 28 + 6 * 2)
 
 
-def test_cli_parser_model_init_and_trainer_builder(tmp_path):
-    args = train_main.argument_parser(
-        [
-            "-c",
-            "filter",
-            "-ld",
-            "8",
-            "-id",
-            "16",
-            "-ed",
-            "5",
-            "--dropout",
-            "0.2",
-            "--lidem-mismatch-w",
-            "8.0",
-            "--num-mismatches",
-            "2",
-            "--tightness-loss-ratio-cap",
-            "1.5",
-            "--out-dir",
-            str(tmp_path),
-            "--sample-generation-every-n-epochs",
-            "3",
-        ]
+def test_yaml_config_model_init_and_trainer_builder(tmp_path):
+    cfg_path = tmp_path / "mnist_filter.yaml"
+    cfg_path.write_text(
+        yaml.safe_dump(
+            {
+                "model": {
+                    "conditioning": "filter",
+                    "latent_dim": 8,
+                    "intermediate_dim": 16,
+                    "embedding_dim": 5,
+                    "dropout": 0.2,
+                },
+                "loss": {
+                    "lidem_mismatch_w": 8.0,
+                    "num_mismatches": 2,
+                    "tightness_loss_ratio_cap": 1.5,
+                },
+                "training": {"out_dir": str(tmp_path)},
+                "callbacks": {"sample_generation_every_n_epochs": 3},
+            }
+        ),
+        encoding="utf-8",
     )
-    args.image_size = 28
+    config = load_train_config(cfg_path, default_mnist_config())
 
-    module = train_main.initialize_model(args)
+    module = train_main.initialize_model(config)
     assert isinstance(module.model, CIGNWithFilterConditioning)
     assert module.model.discriminator.dropout_1.p == pytest.approx(0.2)
     assert module.model.generator.dropout_1.p == pytest.approx(0.2)
@@ -184,26 +184,26 @@ def test_cli_parser_model_init_and_trainer_builder(tmp_path):
 
     # Dropout propagates across channel CIGN and vanilla IGN too
     for cond in ("channel", "none"):
-        cond_args = train_main.argument_parser(["-c", cond, "-ld", "8", "-id", "16", "--dropout", "0.25"])
-        cond_args.image_size = 28
-        cond_module = train_main.initialize_model(cond_args)
+        cond_cfg = default_mnist_config()
+        cond_cfg.conditioning = cond
+        cond_cfg.latent_dim = 8
+        cond_cfg.intermediate_dim = 16
+        cond_cfg.dropout = 0.25
+        cond_module = train_main.initialize_model(cond_cfg)
         assert cond_module.model.discriminator.dropout_1.p == pytest.approx(0.25)
         assert cond_module.model.generator.dropout_1.p == pytest.approx(0.25)
 
-    # Removed CLI flags must be rejected
-    for removed in ("--strategy", "--no-clamp-prior", "--clamp-prior", "--sample-every-n-epochs"):
-        with pytest.raises(SystemExit):
-            train_main.argument_parser([removed])
-
-    trainer = train_main.build_trainer(args, logging_timestamp=12345)
+    trainer = train_main.build_trainer(config, logging_timestamp=12345)
     assert any(isinstance(cb, SampleGridCallback) for cb in trainer.callbacks)
+    assert any(isinstance(cb, RunConfigCallback) for cb in trainer.callbacks)
     assert not any(isinstance(cb, MetricCallback) for cb in trainer.callbacks)
 
-    # Opting into --metric-every-n-epochs attaches MetricCallback(MultiScaleFIDMetric)
-    metric_args = train_main.argument_parser(
-        ["-c", "filter", "--out-dir", str(tmp_path), "--metric-every-n-epochs", "5"]
-    )
-    metric_trainer = train_main.build_trainer(metric_args, logging_timestamp=12346)
+    # Opting into metric_every_n_epochs attaches MetricCallback(MultiScaleFIDMetric)
+    metric_cfg = default_mnist_config()
+    metric_cfg.conditioning = "filter"
+    metric_cfg.out_dir = str(tmp_path)
+    metric_cfg.metric_every_n_epochs = 5
+    metric_trainer = train_main.build_trainer(metric_cfg, logging_timestamp=12346)
     metric_cbs = [cb for cb in metric_trainer.callbacks if isinstance(cb, MetricCallback)]
     assert len(metric_cbs) == 1
     assert metric_cbs[0].every_n_epochs == 5
@@ -230,19 +230,12 @@ def test_model_checkpoint_uses_static_best_filename_without_version_suffix(tmp_p
         def configure_optimizers(self):
             return torch.optim.SGD(self.parameters(), lr=0.1)
 
-    args = train_main.argument_parser(
-        [
-            "-c",
-            "none",
-            "-e",
-            "3",
-            "--out-dir",
-            str(tmp_path),
-            "--sample-generation-every-n-epochs",
-            "0",
-        ]
-    )
-    built = train_main.build_trainer(args, logging_timestamp=42)
+    config = default_mnist_config()
+    config.conditioning = "none"
+    config.num_epochs = 3
+    config.out_dir = str(tmp_path)
+    config.sample_generation_every_n_epochs = 0
+    built = train_main.build_trainer(config, logging_timestamp=42)
     ckpt_cbs = built.checkpoint_callbacks
     assert len(ckpt_cbs) == 2
     assert ckpt_cbs[0].filename == "best"

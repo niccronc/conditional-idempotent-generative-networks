@@ -5,39 +5,33 @@ Before running scripts inside `CIFAR10/`, install dependencies and the editable 
 pip install -r requirements.txt && pip install -e .
 ```
 
-## Architecture & Defaults (`3 × 32 × 32` RGB, 5-layer DCGAN backbone)
-- `-ld` (`--latent-dim`): Base channel width (`int`, default `96` → ~15.6M Vanilla IGN, ~15.7M Channel CIGN, ~2.8M Filter CIGN; pass `-ld 128` for ~26.3M / ~26.4M / ~4.1M).
-- `-id` (`--intermediate-dim`): Bottleneck latent dimension (`int`, default `512`).
-- `-ed` (`--embedding-dim`): Class embedding dimension (`int`, default `32`).
-- `--dropout`: Dropout probability in discriminator and generator (`float`, default `0.15`).
-- `-c` (`--conditioning`): `channel`, `filter`, or `none` (unconditional Vanilla IGN baseline; default `channel`).
-- `-b` (`--batch-size`): Batch size (`int`, default `128`).
-- `-lr` (`--learning-rate`): AdamW learning rate (`float`, default `1e-4`).
-- `-e` (`--num-epochs`): Number of epochs (`int`, default `100`).
-- `-w` (`--num-workers`): DataLoader worker processes (`int`, default `0`; use `-w 4` on Apple Silicon).
-- `-d` (`--download`): Download CIFAR-10 via `torchvision.datasets.CIFAR10`.
-- `--noise-std`: Optional Gaussian noise std added to training images in `[-1, 1]` (`float`, default `0.0`). Training images also apply runtime `RandomHorizontalFlip(p=0.5)`.
-- `--precision`: Training precision (`auto` selects `16-mixed` on CUDA and `32-true` otherwise).
-- `--tightness-loss-ratio-cap`: Optional Shocher et al. (ICLR 2024) per-sample `tanh` tightness loss ratio cap `a` (e.g., `1.5`; default `None` disables capping).
-- `--num-mismatches`: Mismatched labels per image (`1..9`; default `None` uses all `9`).
-- `--resume`: Checkpoint path (e.g. `checkpoints_vanilla_ign/<run_id>/last.ckpt`) to resume in place. Auto-restores all saved `run_config` settings (architecture, loss weights, seed, workers, callbacks), reuses the checkpoint's directory (preserving `best.ckpt` continuity and appending to TensorBoard `version_0`), rejects conflicting immutable flags, and allows overriding mutable flags (e.g. `-e`, `-lr`, `-b`, `--metric-every-n-epochs`).
-- `--sample-generation-every-n-epochs`: Save a fixed-noise RGB grid (`5×10` conditional, `5×5` unconditional) every N epochs (default `5`, `0` disables).
-- `--metric-every-n-epochs`: Evaluate and log multi-scale validation metrics (`val/fid_64`, `val/fid_192`, `val/fid_768`, `val/fid_2048` on 250 fixed-seed samples/class = 2,500 total) every N epochs (default `5`, `0` disables). `best.ckpt` continues monitoring `val/loss` by default.
+## YAML-Driven Training (`3 × 32 × 32` RGB, 5-layer DCGAN backbone)
+`main.py` takes a minimal CLI referencing a YAML configuration file and/or an existing checkpoint to resume:
+- `-c` / `--config`: Path to a YAML training configuration file (see `CIFAR10/configs/*.yaml`).
+- `--resume`: Checkpoint path (e.g. `checkpoints_vanilla_ign/<run_id>/last.ckpt`) to resume in place. Auto-restores all saved `run_config` settings, reuses the checkpoint's directory (preserving `best.ckpt` continuity and appending to TensorBoard `version_0`), rejects conflicting immutable fields (`model`, `loss`, `seed`, `data.noise_std`, `training.out_dir`), and allows overriding mutable fields via `--config` or `-e`.
+- `-e` / `--num-epochs`: Optional total-epochs override (especially convenient with `--resume`).
+
+### Reference Configs (`CIFAR10/configs/`)
+- `configs/vanilla_ign.yaml`: Unconditional Vanilla IGN baseline (`ld=96, id=512, dropout=0.15, tightness_loss_ratio_cap=1.5`, ~15.6M params).
+- `configs/channel_cign.yaml`: Channel-conditioned CIGN (`ld=96, id=512, ed=32`, ~15.7M params).
+- `configs/filter_cign.yaml`: Filter-conditioned CIGN (`ld=96, id=512, ed=32`, ~2.8M params).
+
+All YAML fields are grouped into `seed`, `model`, `loss`, `data`, `training`, and `callbacks` (with `sample_generation_every_n_epochs` for dense RGB grids and `metric_every_n_epochs` for multi-scale `val/fid_{64,192,768,2048}` on 250 fixed-seed samples/class = 2,500 total; `best.ckpt` monitors `val/loss` by default). Training images also apply runtime `RandomHorizontalFlip(p=0.5)`.
 
 ## Example Training Commands (Apple Silicon MPS)
 Run from inside `CIFAR10/`:
 ```bash
-# Unconditional Vanilla IGN baseline (recommended ld=96)
-PYTORCH_ENABLE_MPS_FALLBACK=1 python main.py -c none -ld 96 -id 512 -lr 1e-4 -b 128 -e 100 -w 4 -d
+# Unconditional Vanilla IGN baseline
+PYTORCH_ENABLE_MPS_FALLBACK=1 python main.py --config configs/vanilla_ign.yaml
 
-# Channel-conditioned CIGN (all 9 mismatches, recommended ld=96)
-PYTORCH_ENABLE_MPS_FALLBACK=1 python main.py -c channel -ld 96 -id 512 -ed 32 -lr 1e-4 -b 128 -e 100 -w 4 -d
+# Channel-conditioned CIGN
+PYTORCH_ENABLE_MPS_FALLBACK=1 python main.py --config configs/channel_cign.yaml
 
-# Filter-conditioned CIGN (all 9 mismatches, recommended ld=96)
-PYTORCH_ENABLE_MPS_FALLBACK=1 python main.py -c filter -ld 96 -id 512 -ed 32 -lr 1e-4 -b 128 -e 100 -w 4 -d
+# Filter-conditioned CIGN
+PYTORCH_ENABLE_MPS_FALLBACK=1 python main.py --config configs/filter_cign.yaml
 
-# Larger capacity option (switchable purely via CLI with -ld 128)
-PYTORCH_ENABLE_MPS_FALLBACK=1 python main.py -c channel -ld 128 -id 512 -ed 32 -lr 1e-4 -b 128 -e 100 -w 4 -d
+# Resume an existing run in place for more epochs (auto-restores all saved config)
+PYTORCH_ENABLE_MPS_FALLBACK=1 python main.py --resume checkpoints_vanilla_ign/<run_id>/last.ckpt -e 100
 ```
 
 ## Evaluation (In-Memory FID & Dense RGB Grids)
@@ -45,7 +39,7 @@ PYTORCH_ENABLE_MPS_FALLBACK=1 python main.py -c channel -ld 128 -id 512 -ed 32 -
 
 Run from inside `CIFAR10/`:
 ```bash
-# Vanilla IGN (best validation-loss checkpoint)
+# Vanilla IGN (best checkpoint)
 PYTORCH_ENABLE_MPS_FALLBACK=1 python evaluate.py --ckpt checkpoints_vanilla_ign/<ts>/best.ckpt -c none -ld 96 -id 512 -d --out-dir eval_outputs/vanilla_best
 
 # Vanilla IGN (final-epoch checkpoint)

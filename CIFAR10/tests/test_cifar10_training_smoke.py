@@ -6,6 +6,7 @@ import torch
 from torch.utils.data import DataLoader, TensorDataset
 
 from CIFAR10 import main as cifar_main
+from common.config import default_cifar10_config
 
 
 @pytest.mark.parametrize("conditioning", ["none", "channel", "filter"])
@@ -13,29 +14,18 @@ def test_cifar10_end_to_end_cpu_training_smoke(conditioning, tmp_path):
     """Verify forward, backward, optimizer step, frozen-copy sync, and validation on CPU."""
     pl.seed_everything(0)
 
-    args = cifar_main.argument_parser(
-        [
-            "-c",
-            conditioning,
-            "-ld",
-            "8",
-            "-id",
-            "16",
-            "-ed",
-            "4",
-            "-lr",
-            "1e-3",
-            "-e",
-            "1",
-            "--num-mismatches",
-            "2",
-            "--sample-generation-every-n-epochs",
-            "0",
-            "--out-dir",
-            str(tmp_path),
-        ]
-    )
-    module = cifar_main.initialize_model(args)
+    config = default_cifar10_config()
+    config.conditioning = conditioning
+    config.latent_dim = 8
+    config.intermediate_dim = 16
+    config.embedding_dim = 4
+    config.learning_rate = 1e-3
+    config.num_epochs = 1
+    config.num_mismatches = 2
+    config.sample_generation_every_n_epochs = 0
+    config.metric_every_n_epochs = 0
+    config.out_dir = str(tmp_path)
+    module = cifar_main.initialize_model(config)
 
     images = torch.rand(16, 3, 32, 32) * 2.0 - 1.0
     labels = torch.arange(16) % 10

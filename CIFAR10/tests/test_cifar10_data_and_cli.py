@@ -9,6 +9,7 @@ import pytorch_lightning as pl
 from pytorch_lightning.callbacks import ModelCheckpoint
 import torch
 from torch.utils.data import DataLoader, TensorDataset
+import yaml
 
 from CIFAR10 import main as cifar_main
 from CIFAR10.CIGN_channel.model_with_channel_conditioning import (
@@ -19,12 +20,13 @@ from CIFAR10.CIGN_filter.model_with_filter_conditioning import (
 )
 from CIFAR10.IGN_vanilla.model import VanillaIGN
 from CIFAR10.data import build_cifar10_transforms
+from common.config import default_cifar10_config, load_train_config
 from common.lightning_modules import (
     IdempotentNetworkWithConditioning,
     VanillaIdempotentNetwork,
 )
 from common.metrics import MultiScaleFIDMetric
-from common.training import MetricCallback
+from common.training import MetricCallback, RunConfigCallback
 from common.transforms import AddGaussianNoise
 from common.visualization import SampleGridCallback
 
@@ -59,8 +61,8 @@ def test_cifar10_transforms_are_picklable_and_respect_noise_and_hflip():
     assert not torch.allclose(t_noisy, val_tf(mid_img))
 
 
-def test_cli_defaults_and_larger_capacity_override():
-    defaults = cifar_main.argument_parser([])
+def test_config_defaults_and_yaml_capacity_override(tmp_path):
+    defaults = default_cifar10_config()
     assert defaults.latent_dim == 96
     assert defaults.intermediate_dim == 512
     assert defaults.embedding_dim == 32
@@ -75,34 +77,23 @@ def test_cli_defaults_and_larger_capacity_override():
     assert defaults.sample_generation_every_n_epochs == 5
     assert defaults.metric_every_n_epochs == 5
 
-    # Switching to larger capacity (ld=128) + noise injection + tightness loss cap purely via CLI
-    large = cifar_main.argument_parser(
-        [
-            "-c",
-            "filter",
-            "-ld",
-            "128",
-            "--noise-std",
-            "0.05",
-            "--tightness-loss-ratio-cap",
-            "1.5",
-        ]
+    # Switching to larger capacity (ld=128) + noise injection + tightness loss cap via YAML
+    large_yaml = tmp_path / "large.yaml"
+    large_yaml.write_text(
+        yaml.safe_dump(
+            {
+                "model": {"conditioning": "filter", "latent_dim": 128},
+                "loss": {"tightness_loss_ratio_cap": 1.5},
+                "data": {"noise_std": 0.05},
+            }
+        ),
+        encoding="utf-8",
     )
+    large = load_train_config(large_yaml, default_cifar10_config())
     assert large.conditioning == "filter"
     assert large.latent_dim == 128
     assert large.noise_std == pytest.approx(0.05)
     assert large.tightness_loss_ratio_cap == pytest.approx(1.5)
-
-    # Removed CLI flags must be rejected
-    for removed in (
-        "--strategy",
-        "--no-hflip",
-        "--clamp-prior",
-        "--tight-clamp-ratio",
-        "--sample-every-n-epochs",
-    ):
-        with pytest.raises(SystemExit):
-            cifar_main.argument_parser([removed])
 
 
 @pytest.mark.parametrize(
@@ -116,23 +107,14 @@ def test_cli_defaults_and_larger_capacity_override():
 def test_initialize_model_all_three_modes(
     conditioning, expected_module_cls, expected_net_cls
 ):
-    args = cifar_main.argument_parser(
-        [
-            "-c",
-            conditioning,
-            "-ld",
-            "8",
-            "-id",
-            "16",
-            "-ed",
-            "4",
-            "--dropout",
-            "0.2",
-            "--tightness-loss-ratio-cap",
-            "1.5",
-        ]
-    )
-    module = cifar_main.initialize_model(args)
+    config = default_cifar10_config()
+    config.conditioning = conditioning
+    config.latent_dim = 8
+    config.intermediate_dim = 16
+    config.embedding_dim = 4
+    config.dropout = 0.2
+    config.tightness_loss_ratio_cap = 1.5
+    module = cifar_main.initialize_model(config)
 
     assert isinstance(module, expected_module_cls)
     assert isinstance(module.model, expected_net_cls)
@@ -143,31 +125,21 @@ def test_initialize_model_all_three_modes(
 
 
 def test_build_trainer_configures_static_checkpoint_and_rgb_sample_grid(tmp_path):
-    args = cifar_main.argument_parser(
-        [
-            "-c",
-            "channel",
-            "-ld",
-            "8",
-            "-id",
-            "16",
-            "-ed",
-            "4",
-            "-e",
-            "1",
-            "--out-dir",
-            str(tmp_path),
-            "--sample-generation-every-n-epochs",
-            "1",
-            "--num-mismatches",
-            "2",
-        ]
-    )
-    trainer = cifar_main.build_trainer(args, logging_timestamp=12345)
+    config = default_cifar10_config()
+    config.conditioning = "channel"
+    config.latent_dim = 8
+    config.intermediate_dim = 16
+    config.embedding_dim = 4
+    config.num_epochs = 1
+    config.out_dir = str(tmp_path)
+    config.sample_generation_every_n_epochs = 1
+    config.num_mismatches = 2
+    trainer = cifar_main.build_trainer(config, logging_timestamp=12345)
 
     ckpt_cbs = [cb for cb in trainer.callbacks if isinstance(cb, ModelCheckpoint)]
     grid_cbs = [cb for cb in trainer.callbacks if isinstance(cb, SampleGridCallback)]
     metric_cbs = [cb for cb in trainer.callbacks if isinstance(cb, MetricCallback)]
+    assert any(isinstance(cb, RunConfigCallback) for cb in trainer.callbacks)
     assert len(ckpt_cbs) == 2
     assert ckpt_cbs[0].filename == "best"
     assert ckpt_cbs[0].monitor == "val/loss"
@@ -185,16 +157,16 @@ def test_build_trainer_configures_static_checkpoint_and_rgb_sample_grid(tmp_path
     assert metric_cbs[0].metric_fn.samples_per_class == 250
     assert metric_cbs[0].metric_fn.total_samples == 2500
 
-    # Setting --metric-every-n-epochs 0 omits MetricCallback
-    disabled_args = cifar_main.argument_parser(
-        ["--out-dir", str(tmp_path), "--metric-every-n-epochs", "0"]
-    )
-    disabled_trainer = cifar_main.build_trainer(disabled_args, logging_timestamp=12346)
+    # Setting metric_every_n_epochs=0 omits MetricCallback
+    disabled_cfg = default_cifar10_config()
+    disabled_cfg.out_dir = str(tmp_path)
+    disabled_cfg.metric_every_n_epochs = 0
+    disabled_trainer = cifar_main.build_trainer(disabled_cfg, logging_timestamp=12346)
     assert not any(isinstance(cb, MetricCallback) for cb in disabled_trainer.callbacks)
 
     # Verify static best.ckpt + last.ckpt + RGB sample grid written on a 1-epoch CPU fit
     pl.seed_everything(0)
-    module = cifar_main.initialize_model(args)
+    module = cifar_main.initialize_model(config)
     images = torch.rand(8, 3, 32, 32) * 2.0 - 1.0
     labels = torch.arange(8) % 10
     loader = DataLoader(TensorDataset(images, labels), batch_size=4, shuffle=False)

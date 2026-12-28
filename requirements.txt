@@ -4,3 +4,4 @@ torchvision
 tensorboard
 matplotlib
 pytorch-fid
+pyyaml
