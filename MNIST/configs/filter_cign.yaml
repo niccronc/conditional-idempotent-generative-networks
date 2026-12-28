@@ -1,5 +1,10 @@
 seed: 0
 
+monitor:
+  metric: val/loss
+  mode: min
+  metric_every_n_epochs: 0
+
 model:
   conditioning: filter
   latent_dim: 64
@@ -31,4 +36,7 @@ training:
 
 callbacks:
   sample_generation_every_n_epochs: 5
-  metric_every_n_epochs: 0
+
+early_stopping:
+  patience: 5
+  min_delta: 0.0

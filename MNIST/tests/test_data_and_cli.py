@@ -16,7 +16,7 @@ from MNIST.data import build_mnist_transforms
 from common.config import default_mnist_config, load_train_config
 from common.lightning_modules import IdempotentNetworkWithConditioning
 from common.metrics import MultiScaleFIDMetric
-from common.training import MetricCallback, RunConfigCallback, resolve_precision
+from common.training import EarlyStopping, MetricCallback, RunConfigCallback, resolve_precision
 from common.transforms import AddGaussianNoise, RescaleToMinusOneOne
 from common.visualization import SampleGridCallback, save_image_grid
 import yaml
@@ -196,13 +196,17 @@ def test_yaml_config_model_init_and_trainer_builder(tmp_path):
     trainer = train_main.build_trainer(config, logging_timestamp=12345)
     assert any(isinstance(cb, SampleGridCallback) for cb in trainer.callbacks)
     assert any(isinstance(cb, RunConfigCallback) for cb in trainer.callbacks)
+    assert any(isinstance(cb, EarlyStopping) for cb in trainer.callbacks)
     assert not any(isinstance(cb, MetricCallback) for cb in trainer.callbacks)
 
-    # Opting into metric_every_n_epochs attaches MetricCallback(MultiScaleFIDMetric)
+    # Opting into metric_every_n_epochs + monitor.metric wires MetricCallback + EarlyStopping + best.ckpt
     metric_cfg = default_mnist_config()
     metric_cfg.conditioning = "filter"
     metric_cfg.out_dir = str(tmp_path)
+    metric_cfg.monitor_metric = "val/fid_768"
+    metric_cfg.monitor_mode = "min"
     metric_cfg.metric_every_n_epochs = 5
+    metric_cfg.early_stopping_patience = 0
     metric_trainer = train_main.build_trainer(metric_cfg, logging_timestamp=12346)
     metric_cbs = [cb for cb in metric_trainer.callbacks if isinstance(cb, MetricCallback)]
     assert len(metric_cbs) == 1
@@ -210,6 +214,7 @@ def test_yaml_config_model_init_and_trainer_builder(tmp_path):
     assert isinstance(metric_cbs[0].metric_fn, MultiScaleFIDMetric)
     assert metric_cbs[0].metric_fn.dims == (64, 192, 768)
     assert metric_cbs[0].metric_fn.samples_per_class == 250
+    assert not any(isinstance(cb, EarlyStopping) for cb in metric_trainer.callbacks)
     assert resolve_precision("32-true") == "32-true"
     assert resolve_precision("auto") in {"16-mixed", "32-true"}
 

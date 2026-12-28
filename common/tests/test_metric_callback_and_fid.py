@@ -9,7 +9,12 @@ import torch.nn as nn
 from torch.utils.data import DataLoader, TensorDataset
 
 from common.metrics import MultiScaleFIDMetric
-from common.training import MetricCallback, build_checkpoint_callbacks
+from common.training import (
+    EarlyStopping,
+    MetricCallback,
+    build_checkpoint_callbacks,
+    build_early_stopping_callback,
+)
 
 
 class _MockMultiScaleExtractor(nn.Module):
@@ -290,3 +295,111 @@ def test_multiscale_fid_metric_with_metric_callback_and_trainer_val_dataloaders(
     last_ckpt = torch.load(tmp_path / "last.ckpt", map_location="cpu", weights_only=False)
     assert best_ckpt["epoch"] == 0
     assert last_ckpt["epoch"] == 3
+
+
+def test_build_early_stopping_callback_validation_and_disable():
+    # Requires explicit monitor and mode
+    with pytest.raises(TypeError):
+        build_early_stopping_callback("val/loss")  # type: ignore[call-arg]
+    with pytest.raises(ValueError, match="monitor"):
+        build_early_stopping_callback("", "min")
+    with pytest.raises(ValueError, match="mode"):
+        build_early_stopping_callback("val/loss", "invalid")
+    with pytest.raises(ValueError, match="patience"):
+        build_early_stopping_callback("val/loss", "min", patience=-1)
+    with pytest.raises(ValueError, match="min_delta"):
+        build_early_stopping_callback("val/loss", "min", min_delta=-0.1)
+
+    assert build_early_stopping_callback("val/loss", "min", patience=0) is None
+
+    cb = build_early_stopping_callback(
+        monitor="val/fid_2048", mode="min", patience=5, min_delta=0.25
+    )
+    assert isinstance(cb, EarlyStopping)
+    assert cb.monitor == "val/fid_2048"
+    assert cb.mode == "min"
+    assert cb.patience == 5
+    assert cb.min_delta == pytest.approx(-0.25)
+
+
+def test_early_stopping_and_best_ckpt_align_with_periodic_metric_callback(tmp_path):
+    pl.seed_everything(0)
+    images = torch.rand(8, 3, 8, 8) * 2.0 - 1.0
+    labels = torch.arange(8) % 4
+    loader = DataLoader(TensorDataset(images, labels), batch_size=4)
+
+    # Periodic metric fires every 2 epochs (epochs 2, 4, 6, 8 -> 0-indexed 1, 3, 5, 7):
+    #   ep 1: 10.0 (best=10.0, wait=0)
+    #   ep 3:  5.0 (best=5.0,  wait=0)
+    #   ep 5:  4.8 (only 0.2 better < min_delta=0.5 -> wait=1; not a real early-stop improvement)
+    #   ep 7:  6.0 (worse -> wait=2 == patience -> STOP right after ep 7!)
+    # Meanwhile val/loss improves every single epoch (opposite signal) to confirm
+    # best.ckpt and EarlyStopping truly follow val/custom_fid, not val/loss.
+    scheduled_fid = {1: 10.0, 3: 5.0, 5: 4.8, 7: 6.0, 9: 7.0, 11: 8.0}
+    evaluated_epochs: List[int] = []
+
+    class _DecreasingLossModule(_RecordingUnconditionalModule):
+        def validation_step(self, batch, batch_idx):
+            self.log("val/loss", 100.0 - float(self.current_epoch))
+
+    def fid_fn(trainer, pl_module):
+        evaluated_epochs.append(trainer.current_epoch)
+        return {"val/custom_fid": scheduled_fid[trainer.current_epoch]}
+
+    metric_cb = MetricCallback(metric_fn=fid_fn, every_n_epochs=2)
+    ckpt_cbs = build_checkpoint_callbacks(
+        ckpt_dir=tmp_path, monitor="val/custom_fid", mode="min"
+    )
+    es_cb = build_early_stopping_callback(
+        monitor="val/custom_fid", mode="min", patience=2, min_delta=0.5
+    )
+
+    trainer = pl.Trainer(
+        accelerator="cpu",
+        devices=1,
+        max_epochs=14,
+        logger=False,
+        enable_model_summary=False,
+        enable_progress_bar=False,
+        callbacks=[*ckpt_cbs, metric_cb, es_cb],
+    )
+    trainer.fit(_DecreasingLossModule(channels=3), loader, loader)
+
+    # Stopped immediately after 4th evaluation (0-indexed epoch 7), well before max_epochs=14
+    assert evaluated_epochs == [1, 3, 5, 7]
+    assert es_cb.stopped_epoch == 7
+    assert trainer.current_epoch == 8
+
+    best_ckpt = torch.load(tmp_path / "best.ckpt", map_location="cpu", weights_only=False)
+    last_ckpt = torch.load(tmp_path / "last.ckpt", map_location="cpu", weights_only=False)
+    # best.ckpt tracked val/custom_fid minimum (ep 5 = 4.8), NOT val/loss minimum (ep 7)
+    assert best_ckpt["epoch"] == 5
+    # last.ckpt saved the actual stopped epoch (ep 7)
+    assert last_ckpt["epoch"] == 7
+
+
+def test_misspelled_monitor_metric_raises_after_first_metric_callback_run(tmp_path):
+    pl.seed_everything(0)
+    images = torch.rand(4, 3, 8, 8) * 2.0 - 1.0
+    labels = torch.zeros(4, dtype=torch.long)
+    loader = DataLoader(TensorDataset(images, labels), batch_size=4)
+
+    metric_cb = MetricCallback(
+        metric_fn=lambda trainer, module: {"val/fid_64": 1.0}, every_n_epochs=2
+    )
+    es_cb = build_early_stopping_callback(
+        monitor="val/typo_metric", mode="min", patience=2
+    )
+
+    trainer = pl.Trainer(
+        accelerator="cpu",
+        devices=1,
+        max_epochs=3,
+        logger=False,
+        enable_checkpointing=False,
+        enable_model_summary=False,
+        enable_progress_bar=False,
+        callbacks=[metric_cb, es_cb],
+    )
+    with pytest.raises(RuntimeError, match="val/typo_metric"):
+        trainer.fit(_RecordingUnconditionalModule(channels=3), loader, loader)

@@ -13,41 +13,50 @@ import yaml
 from common.training import IMMUTABLE_RESUME_KEYS, MUTABLE_RESUME_KEYS
 
 VALID_CONDITIONING: Tuple[str, ...] = ("channel", "filter", "none")
+VALID_MONITOR_MODES: Tuple[str, ...] = ("min", "max")
 
-YAML_SECTIONS: Dict[str, Tuple[str, ...]] = {
-    "model": (
-        "conditioning",
-        "latent_dim",
-        "intermediate_dim",
-        "embedding_dim",
-        "dropout",
-    ),
-    "loss": (
-        "lrec_w",
-        "lidem_noise_w",
-        "ltight_noise_w",
-        "lidem_mismatch_w",
-        "ltight_mismatch_w",
-        "tightness_loss_ratio_cap",
-        "num_mismatches",
-    ),
-    "data": (
-        "data_root",
-        "download",
-        "batch_size",
-        "num_workers",
-        "noise_std",
-    ),
-    "training": (
-        "learning_rate",
-        "num_epochs",
-        "precision",
-        "out_dir",
-    ),
-    "callbacks": (
-        "sample_generation_every_n_epochs",
-        "metric_every_n_epochs",
-    ),
+YAML_SECTION_FIELD_MAP: Dict[str, Dict[str, str]] = {
+    "monitor": {
+        "metric": "monitor_metric",
+        "mode": "monitor_mode",
+        "metric_every_n_epochs": "metric_every_n_epochs",
+    },
+    "model": {
+        "conditioning": "conditioning",
+        "latent_dim": "latent_dim",
+        "intermediate_dim": "intermediate_dim",
+        "embedding_dim": "embedding_dim",
+        "dropout": "dropout",
+    },
+    "loss": {
+        "lrec_w": "lrec_w",
+        "lidem_noise_w": "lidem_noise_w",
+        "ltight_noise_w": "ltight_noise_w",
+        "lidem_mismatch_w": "lidem_mismatch_w",
+        "ltight_mismatch_w": "ltight_mismatch_w",
+        "tightness_loss_ratio_cap": "tightness_loss_ratio_cap",
+        "num_mismatches": "num_mismatches",
+    },
+    "data": {
+        "data_root": "data_root",
+        "download": "download",
+        "batch_size": "batch_size",
+        "num_workers": "num_workers",
+        "noise_std": "noise_std",
+    },
+    "training": {
+        "learning_rate": "learning_rate",
+        "num_epochs": "num_epochs",
+        "precision": "precision",
+        "out_dir": "out_dir",
+    },
+    "callbacks": {
+        "sample_generation_every_n_epochs": "sample_generation_every_n_epochs",
+    },
+    "early_stopping": {
+        "patience": "early_stopping_patience",
+        "min_delta": "early_stopping_min_delta",
+    },
 }
 
 TOP_LEVEL_KEYS: Tuple[str, ...] = ("seed",)
@@ -58,6 +67,10 @@ class TrainConfig:
     """Validated flat training configuration shared by MNIST and CIFAR-10 trainers."""
 
     seed: int = 0
+    # Monitor
+    monitor_metric: str = "val/loss"
+    monitor_mode: str = "min"
+    metric_every_n_epochs: int = 5
     # Model
     conditioning: str = "channel"
     latent_dim: int = 96
@@ -85,7 +98,9 @@ class TrainConfig:
     out_dir: str = "."
     # Callbacks
     sample_generation_every_n_epochs: int = 5
-    metric_every_n_epochs: int = 5
+    # Early stopping
+    early_stopping_patience: int = 5
+    early_stopping_min_delta: float = 0.0
     # Runtime resume pointer (not saved in run_config)
     resume: Optional[str] = None
 
@@ -93,6 +108,16 @@ class TrainConfig:
         self.validate()
 
     def validate(self) -> None:
+        if not self.monitor_metric:
+            raise ValueError("monitor.metric must be a non-empty string.")
+        if self.monitor_mode not in VALID_MONITOR_MODES:
+            raise ValueError(
+                f"monitor.mode must be one of {VALID_MONITOR_MODES}, got {self.monitor_mode!r}."
+            )
+        if self.metric_every_n_epochs < 0:
+            raise ValueError(
+                f"monitor.metric_every_n_epochs must be >= 0, got {self.metric_every_n_epochs}."
+            )
         if self.conditioning not in VALID_CONDITIONING:
             raise ValueError(
                 f"conditioning must be one of {VALID_CONDITIONING}, got {self.conditioning!r}."
@@ -129,9 +154,13 @@ class TrainConfig:
                 "sample_generation_every_n_epochs must be >= 0, "
                 f"got {self.sample_generation_every_n_epochs}."
             )
-        if self.metric_every_n_epochs < 0:
+        if self.early_stopping_patience < 0:
             raise ValueError(
-                f"metric_every_n_epochs must be >= 0, got {self.metric_every_n_epochs}."
+                f"early_stopping.patience must be >= 0, got {self.early_stopping_patience}."
+            )
+        if self.early_stopping_min_delta < 0.0:
+            raise ValueError(
+                f"early_stopping.min_delta must be >= 0, got {self.early_stopping_min_delta}."
             )
 
     def to_run_config(self) -> Dict[str, Any]:
@@ -144,11 +173,14 @@ class TrainConfig:
         }
 
     def to_nested_dict(self) -> Dict[str, Any]:
-        """Return grouped YAML-friendly dictionary mirroring :data:`YAML_SECTIONS`."""
+        """Return grouped YAML-friendly dictionary mirroring :data:`YAML_SECTION_FIELD_MAP`."""
         data = asdict(self)
         nested: Dict[str, Any] = {key: data[key] for key in TOP_LEVEL_KEYS}
-        for section, keys in YAML_SECTIONS.items():
-            nested[section] = {key: data[key] for key in keys}
+        for section, key_map in YAML_SECTION_FIELD_MAP.items():
+            nested[section] = {
+                yaml_key: data[field_name]
+                for yaml_key, field_name in key_map.items()
+            }
         return nested
 
 
@@ -156,6 +188,9 @@ def default_cifar10_config() -> TrainConfig:
     """Return default training configuration for CIFAR-10 (32x32 RGB)."""
     return TrainConfig(
         seed=0,
+        monitor_metric="val/loss",
+        monitor_mode="min",
+        metric_every_n_epochs=5,
         conditioning="channel",
         latent_dim=96,
         intermediate_dim=512,
@@ -178,7 +213,8 @@ def default_cifar10_config() -> TrainConfig:
         precision="auto",
         out_dir=".",
         sample_generation_every_n_epochs=5,
-        metric_every_n_epochs=5,
+        early_stopping_patience=5,
+        early_stopping_min_delta=0.0,
     )
 
 
@@ -186,6 +222,9 @@ def default_mnist_config() -> TrainConfig:
     """Return default training configuration for MNIST (28x28 grayscale)."""
     return TrainConfig(
         seed=0,
+        monitor_metric="val/loss",
+        monitor_mode="min",
+        metric_every_n_epochs=0,
         conditioning="channel",
         latent_dim=16,
         intermediate_dim=512,
@@ -208,7 +247,8 @@ def default_mnist_config() -> TrainConfig:
         precision="auto",
         out_dir=".",
         sample_generation_every_n_epochs=5,
-        metric_every_n_epochs=0,
+        early_stopping_patience=5,
+        early_stopping_min_delta=0.0,
     )
 
 
@@ -236,7 +276,7 @@ def load_yaml_overrides(yaml_path: Union[str, Path]) -> Dict[str, Any]:
             f"Config YAML {path} must define a mapping at top level, got {type(raw).__name__}."
         )
 
-    allowed_top = set(TOP_LEVEL_KEYS) | set(YAML_SECTIONS.keys())
+    allowed_top = set(TOP_LEVEL_KEYS) | set(YAML_SECTION_FIELD_MAP.keys())
     unknown_top = sorted(set(raw.keys()) - allowed_top)
     if unknown_top:
         raise ValueError(
@@ -249,7 +289,7 @@ def load_yaml_overrides(yaml_path: Union[str, Path]) -> Dict[str, Any]:
         if key in raw:
             overrides[key] = raw[key]
 
-    for section, allowed_keys in YAML_SECTIONS.items():
+    for section, key_map in YAML_SECTION_FIELD_MAP.items():
         if section not in raw or raw[section] is None:
             continue
         section_val = raw[section]
@@ -257,14 +297,19 @@ def load_yaml_overrides(yaml_path: Union[str, Path]) -> Dict[str, Any]:
             raise ValueError(
                 f"Section {section!r} in {path} must be a mapping, got {type(section_val).__name__}."
             )
-        unknown_keys = sorted(set(section_val.keys()) - set(allowed_keys))
+        unknown_keys = sorted(set(section_val.keys()) - set(key_map.keys()))
         if unknown_keys:
             raise ValueError(
                 f"Unknown key(s) in section {section!r} of {path}: {unknown_keys}. "
-                f"Allowed keys: {list(allowed_keys)}."
+                f"Allowed keys: {list(key_map.keys())}."
             )
-        for key, value in section_val.items():
-            overrides[key] = value
+        if section == "monitor" and "metric" in section_val and "mode" not in section_val:
+            raise ValueError(
+                f"Section 'monitor' in {path} specifies 'metric' without 'mode'. "
+                "Explicitly specify 'mode' ('min' or 'max')."
+            )
+        for yaml_key, value in section_val.items():
+            overrides[key_map[yaml_key]] = value
 
     return overrides
 

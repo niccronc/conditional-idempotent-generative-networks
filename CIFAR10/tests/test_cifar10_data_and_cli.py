@@ -26,7 +26,7 @@ from common.lightning_modules import (
     VanillaIdempotentNetwork,
 )
 from common.metrics import MultiScaleFIDMetric
-from common.training import MetricCallback, RunConfigCallback
+from common.training import EarlyStopping, MetricCallback, RunConfigCallback
 from common.transforms import AddGaussianNoise
 from common.visualization import SampleGridCallback
 
@@ -76,6 +76,10 @@ def test_config_defaults_and_yaml_capacity_override(tmp_path):
     assert defaults.num_mismatches is None
     assert defaults.sample_generation_every_n_epochs == 5
     assert defaults.metric_every_n_epochs == 5
+    assert defaults.monitor_metric == "val/loss"
+    assert defaults.monitor_mode == "min"
+    assert defaults.early_stopping_patience == 5
+    assert defaults.early_stopping_min_delta == pytest.approx(0.0)
 
     # Switching to larger capacity (ld=128) + noise injection + tightness loss cap via YAML
     large_yaml = tmp_path / "large.yaml"
@@ -139,7 +143,12 @@ def test_build_trainer_configures_static_checkpoint_and_rgb_sample_grid(tmp_path
     ckpt_cbs = [cb for cb in trainer.callbacks if isinstance(cb, ModelCheckpoint)]
     grid_cbs = [cb for cb in trainer.callbacks if isinstance(cb, SampleGridCallback)]
     metric_cbs = [cb for cb in trainer.callbacks if isinstance(cb, MetricCallback)]
+    es_cbs = [cb for cb in trainer.callbacks if isinstance(cb, EarlyStopping)]
     assert any(isinstance(cb, RunConfigCallback) for cb in trainer.callbacks)
+    assert len(es_cbs) == 1
+    assert es_cbs[0].monitor == "val/loss"
+    assert es_cbs[0].mode == "min"
+    assert es_cbs[0].patience == 5
     assert len(ckpt_cbs) == 2
     assert ckpt_cbs[0].filename == "best"
     assert ckpt_cbs[0].monitor == "val/loss"
@@ -157,12 +166,14 @@ def test_build_trainer_configures_static_checkpoint_and_rgb_sample_grid(tmp_path
     assert metric_cbs[0].metric_fn.samples_per_class == 250
     assert metric_cbs[0].metric_fn.total_samples == 2500
 
-    # Setting metric_every_n_epochs=0 omits MetricCallback
+    # Setting metric_every_n_epochs=0 and early_stopping_patience=0 omits MetricCallback and EarlyStopping
     disabled_cfg = default_cifar10_config()
     disabled_cfg.out_dir = str(tmp_path)
     disabled_cfg.metric_every_n_epochs = 0
+    disabled_cfg.early_stopping_patience = 0
     disabled_trainer = cifar_main.build_trainer(disabled_cfg, logging_timestamp=12346)
     assert not any(isinstance(cb, MetricCallback) for cb in disabled_trainer.callbacks)
+    assert not any(isinstance(cb, EarlyStopping) for cb in disabled_trainer.callbacks)
 
     # Verify static best.ckpt + last.ckpt + RGB sample grid written on a 1-epoch CPU fit
     pl.seed_everything(0)
