@@ -74,12 +74,20 @@ def test_checked_in_reference_yaml_configs_load_cleanly():
         cfg = load_train_config(cfg_path, default_cifar10_config())
         assert cfg.tightness_loss_ratio_cap == pytest.approx(1.5)
         assert cfg.latent_dim == 96
+        assert cfg.monitor_metric == "val/fid_2048"
+        assert cfg.monitor_mode == "min"
         assert cfg.metric_every_n_epochs == 5
+        assert cfg.early_stopping_patience == 5
+        assert cfg.early_stopping_min_delta == pytest.approx(0.0)
 
     for cfg_path in mnist_configs:
         cfg = load_train_config(cfg_path, default_mnist_config())
         assert cfg.data_root == "mnist"
+        assert cfg.monitor_metric == "val/loss"
+        assert cfg.monitor_mode == "min"
         assert cfg.metric_every_n_epochs == 0
+        assert cfg.early_stopping_patience == 5
+        assert cfg.early_stopping_min_delta == pytest.approx(0.0)
 
 
 def test_yaml_loader_rejects_unknown_sections_keys_and_invalid_values(tmp_path):
@@ -98,6 +106,19 @@ def test_yaml_loader_rejects_unknown_sections_keys_and_invalid_values(tmp_path):
     bad_val = _write_yaml(tmp_path / "bad_val.yaml", {"model": {"conditioning": "invalid"}})
     with pytest.raises(ValueError, match="conditioning must be one of"):
         load_train_config(bad_val, default_cifar10_config())
+
+    missing_mode = _write_yaml(
+        tmp_path / "missing_mode.yaml", {"monitor": {"metric": "val/fid_2048"}}
+    )
+    with pytest.raises(ValueError, match="specifies 'metric' without 'mode'"):
+        load_yaml_overrides(missing_mode)
+
+    bad_mode = _write_yaml(
+        tmp_path / "bad_mode.yaml",
+        {"monitor": {"metric": "val/fid_2048", "mode": "minimize"}},
+    )
+    with pytest.raises(ValueError, match="monitor.mode must be one of"):
+        load_train_config(bad_mode, default_cifar10_config())
 
     with pytest.raises(FileNotFoundError):
         load_yaml_overrides(tmp_path / "does_not_exist.yaml")
@@ -144,6 +165,8 @@ def test_resolve_training_config_resume_inherits_saved_validates_immutable_and_o
         "ltight_mismatch_w": 1.5,
         "tightness_loss_ratio_cap": 1.5,
         "num_mismatches": 3,
+        "monitor_metric": "val/fid_2048",
+        "monitor_mode": "min",
         "learning_rate": 5e-4,
         "batch_size": 64,
         "num_epochs": 50,
@@ -153,6 +176,8 @@ def test_resolve_training_config_resume_inherits_saved_validates_immutable_and_o
         "precision": "32-true",
         "sample_generation_every_n_epochs": 2,
         "metric_every_n_epochs": 1,
+        "early_stopping_patience": 4,
+        "early_stopping_min_delta": 0.25,
     }
     torch.save({"run_config": saved_config}, str(ckpt_path))
 
@@ -170,6 +195,8 @@ def test_resolve_training_config_resume_inherits_saved_validates_immutable_and_o
     assert resolved1.seed == 7
     assert resolved1.tightness_loss_ratio_cap == pytest.approx(1.5)
     assert resolved1.num_mismatches == 3
+    assert resolved1.monitor_metric == "val/fid_2048"
+    assert resolved1.monitor_mode == "min"
     assert resolved1.learning_rate == pytest.approx(5e-4)
     assert resolved1.batch_size == 64
     assert resolved1.num_workers == 4
@@ -177,17 +204,20 @@ def test_resolve_training_config_resume_inherits_saved_validates_immutable_and_o
     assert resolved1.download is True
     assert resolved1.sample_generation_every_n_epochs == 2
     assert resolved1.metric_every_n_epochs == 1
+    assert resolved1.early_stopping_patience == 4
+    assert resolved1.early_stopping_min_delta == pytest.approx(0.25)
     assert resolved1.out_dir == str(tmp_path.resolve())
 
-    # 2. Passing --resume + YAML with matching immutable fields and mutable overrides (-lr, -b, cadence)
+    # 2. Passing --resume + YAML with matching immutable fields and mutable overrides (-lr, -b, cadence, early_stopping)
     override_yaml = _write_yaml(
         tmp_path / "override.yaml",
         {
+            "monitor": {"metric_every_n_epochs": 5},
             "model": {"conditioning": "none", "latent_dim": 64},
             "loss": {"tightness_loss_ratio_cap": 1.5},
             "data": {"batch_size": 32},
             "training": {"learning_rate": 5e-5, "num_epochs": 120},
-            "callbacks": {"metric_every_n_epochs": 5},
+            "early_stopping": {"patience": 8, "min_delta": 0.5},
         },
     )
     cli2 = parser.parse_args(["--resume", str(ckpt_path), "--config", str(override_yaml)])
@@ -196,6 +226,8 @@ def test_resolve_training_config_resume_inherits_saved_validates_immutable_and_o
     assert resolved2.learning_rate == pytest.approx(5e-5)
     assert resolved2.batch_size == 32
     assert resolved2.metric_every_n_epochs == 5
+    assert resolved2.early_stopping_patience == 8
+    assert resolved2.early_stopping_min_delta == pytest.approx(0.5)
     assert resolved2.num_epochs == 120
     # Unmentioned mutable field still inherits from checkpoint
     assert resolved2.num_workers == 4
@@ -211,6 +243,8 @@ def test_resolve_training_config_resume_inherits_saved_validates_immutable_and_o
             {"loss": {"lrec_w": 25.0}},
             {"loss": {"tightness_loss_ratio_cap": 2.0}},
             {"loss": {"num_mismatches": 5}},
+            {"monitor": {"metric": "val/loss", "mode": "min"}},
+            {"monitor": {"metric": "val/fid_2048", "mode": "max"}},
             {"training": {"out_dir": str(tmp_path / "other_dir")}},
         )
     ):

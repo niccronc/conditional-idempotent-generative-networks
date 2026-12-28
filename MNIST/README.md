@@ -16,7 +16,7 @@ pip install -r requirements.txt && pip install -e .
 - `configs/channel_cign.yaml`: Channel-conditioned CIGN (`ld=64, id=128, ed=5, lr=1e-3, b=128, e=50`).
 - `configs/filter_cign.yaml`: Filter-conditioned CIGN (`ld=64, id=128, ed=5, lr=1e-3, b=128, e=50`).
 
-All YAML fields are grouped into `seed`, `model`, `loss`, `data`, `training`, and `callbacks` (`sample_generation_every_n_epochs` defaults to `5`; `metric_every_n_epochs` defaults to `0` and logs `val/fid_{64,192,768}` on 250 fixed-seed samples/class when `> 0`; `best.ckpt` monitors `val/loss` by default).
+All YAML fields are grouped into `seed`, `monitor` (`metric`, `mode`, `metric_every_n_epochs` — shared by `best.ckpt` and `early_stopping`), `model`, `loss`, `data`, `training`, `callbacks` (`sample_generation_every_n_epochs`), and `early_stopping` (`patience`, `min_delta`; `patience: 0` disables). Reference MNIST configs default to `monitor: {metric: val/loss, mode: min, metric_every_n_epochs: 0}` and `early_stopping: {patience: 5, min_delta: 0.0}` (setting `metric_every_n_epochs > 0` logs `val/fid_{64,192,768}` on 250 fixed-seed samples/class).
 
 ### Examples
 Run from inside `MNIST/`:

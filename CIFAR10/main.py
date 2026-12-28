@@ -31,6 +31,7 @@ from common.training import (
     MetricCallback,
     RunConfigCallback,
     build_checkpoint_callbacks,
+    build_early_stopping_callback,
     resolve_precision,
     resolve_run_dirs,
 )
@@ -126,7 +127,9 @@ def build_trainer(
     )
 
     callbacks = build_checkpoint_callbacks(
-        ckpt_dir=ckpt_dir, monitor="val/loss", mode="min"
+        ckpt_dir=ckpt_dir,
+        monitor=config.monitor_metric,
+        mode=config.monitor_mode,
     )
     callbacks.append(
         RunConfigCallback(
@@ -134,6 +137,15 @@ def build_trainer(
             override_lr=config.learning_rate if lr_overridden else None,
         )
     )
+
+    early_stopping_cb = build_early_stopping_callback(
+        monitor=config.monitor_metric,
+        mode=config.monitor_mode,
+        patience=config.early_stopping_patience,
+        min_delta=config.early_stopping_min_delta,
+    )
+    if early_stopping_cb is not None:
+        callbacks.append(early_stopping_cb)
 
     if config.sample_generation_every_n_epochs > 0:
         callbacks.append(

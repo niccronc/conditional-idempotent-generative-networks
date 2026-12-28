@@ -2,10 +2,13 @@
 
 from pathlib import Path
 from time import time
-from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple, Union
+from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Set, Tuple, Union
 
 import pytorch_lightning as pl
-from pytorch_lightning.callbacks import ModelCheckpoint
+from pytorch_lightning.callbacks import (
+    EarlyStopping as LightningEarlyStopping,
+    ModelCheckpoint,
+)
 import torch
 import torch.nn as nn
 
@@ -24,6 +27,8 @@ IMMUTABLE_RESUME_KEYS: Tuple[str, ...] = (
     "ltight_mismatch_w",
     "tightness_loss_ratio_cap",
     "num_mismatches",
+    "monitor_metric",
+    "monitor_mode",
 )
 
 MUTABLE_RESUME_KEYS: Tuple[str, ...] = (
@@ -36,6 +41,8 @@ MUTABLE_RESUME_KEYS: Tuple[str, ...] = (
     "precision",
     "sample_generation_every_n_epochs",
     "metric_every_n_epochs",
+    "early_stopping_patience",
+    "early_stopping_min_delta",
 )
 
 
@@ -176,6 +183,93 @@ def clamped_tightness_loss(
     return (torch.tanh(per_sample / scale) * scale).mean()
 
 
+def _metric_ready_for_epoch(trainer: pl.Trainer, monitor: str) -> bool:
+    """Return True iff ``monitor`` should be evaluated on ``trainer.current_epoch``.
+
+    - If an active :class:`MetricCallback` owns ``monitor`` (has logged it), returns
+      ``True`` strictly on epochs where that callback freshly logged it, preventing
+      stale ``callback_metrics`` values from triggering checks on intermediate epochs.
+    - Before any active :class:`MetricCallback` has run its first evaluation, waits
+      quietly if ``monitor`` is not yet in ``trainer.callback_metrics``.
+    - Otherwise (per-epoch validation metrics like ``val/loss``, or a misspelled key
+      after all active metric callbacks have run at least once), returns ``True`` so
+      Lightning evaluates it or raises its standard missing-metric error.
+    """
+    metric_callbacks = [
+        cb
+        for cb in trainer.callbacks
+        if isinstance(cb, MetricCallback) and cb.every_n_epochs > 0
+    ]
+
+    for cb in metric_callbacks:
+        if monitor in cb.last_logged_keys:
+            return cb.last_logged_epoch == trainer.current_epoch
+
+    if monitor in trainer.callback_metrics:
+        return True
+
+    if any(cb.last_logged_epoch is None for cb in metric_callbacks):
+        return False
+
+    return True
+
+
+class _MetricAwareModelCheckpoint(ModelCheckpoint):
+    """ModelCheckpoint that aligns checks with periodic :class:`MetricCallback` keys."""
+
+    def _save_topk_checkpoint(
+        self, trainer: pl.Trainer, monitor_candidates: Dict[str, torch.Tensor]
+    ) -> None:
+        if self.monitor is not None and not _metric_ready_for_epoch(
+            trainer, self.monitor
+        ):
+            return
+        super()._save_topk_checkpoint(trainer, monitor_candidates)
+
+
+class EarlyStopping(LightningEarlyStopping):
+    """EarlyStopping that aligns checks with periodic :class:`MetricCallback` cadences.
+
+    ``patience`` counts consecutive recorded evaluations of ``monitor`` without
+    at least ``min_delta`` improvement (ignoring intermediate epochs where a
+    periodic metric callback did not run).
+    """
+
+    def _should_skip_check(self, trainer: pl.Trainer) -> bool:
+        if super()._should_skip_check(trainer):
+            return True
+        return not _metric_ready_for_epoch(trainer, self.monitor)
+
+
+def build_early_stopping_callback(
+    monitor: str,
+    mode: str,
+    patience: int = 5,
+    min_delta: float = 0.0,
+) -> Optional[EarlyStopping]:
+    """Build an :class:`EarlyStopping` callback requiring explicit ``monitor`` and ``mode``.
+
+    Returns ``None`` when ``patience == 0``.
+    """
+    if not monitor:
+        raise ValueError("monitor must be a non-empty metric name.")
+    if mode not in ("min", "max"):
+        raise ValueError(f"mode must be 'min' or 'max', got {mode!r}.")
+    if patience < 0:
+        raise ValueError(f"patience must be >= 0, got {patience}.")
+    if min_delta < 0.0:
+        raise ValueError(f"min_delta must be >= 0, got {min_delta}.")
+    if patience == 0:
+        return None
+    return EarlyStopping(
+        monitor=monitor,
+        mode=mode,
+        patience=patience,
+        min_delta=min_delta,
+        verbose=True,
+    )
+
+
 def build_checkpoint_callbacks(
     ckpt_dir: Union[str, Path],
     monitor: str = "val/loss",
@@ -192,7 +286,7 @@ def build_checkpoint_callbacks(
     whenever no top-k save occurred on that step).
     """
     ckpt_dir_str = str(ckpt_dir)
-    best_cb = ModelCheckpoint(
+    best_cb = _MetricAwareModelCheckpoint(
         monitor=monitor,
         mode=mode,
         dirpath=ckpt_dir_str,
@@ -239,6 +333,8 @@ class MetricCallback(pl.Callback):
         self.metric_fn = metric_fn
         self.every_n_epochs = every_n_epochs
         self.run_in_eval_mode = run_in_eval_mode
+        self.last_logged_keys: Set[str] = set()
+        self.last_logged_epoch: Optional[int] = None
 
     def on_train_epoch_end(
         self, trainer: pl.Trainer, pl_module: pl.LightningModule
@@ -261,8 +357,10 @@ class MetricCallback(pl.Callback):
             if self.run_in_eval_mode and was_training:
                 pl_module.train()
 
+        self.last_logged_epoch = trainer.current_epoch
         if metrics:
             scalar_metrics = {name: float(val) for name, val in metrics.items()}
+            self.last_logged_keys = set(scalar_metrics.keys())
             pl_module.log_dict(
                 scalar_metrics,
                 on_step=False,
