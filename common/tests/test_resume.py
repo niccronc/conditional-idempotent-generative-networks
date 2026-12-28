@@ -76,8 +76,14 @@ def test_checked_in_reference_yaml_configs_load_cleanly():
         assert cfg.latent_dim == 96
         assert cfg.monitor_metric == "val/fid_2048"
         assert cfg.monitor_mode == "min"
-        assert cfg.metric_every_n_epochs == 5
-        assert cfg.early_stopping_patience == 5
+        if cfg_path.name == "vanilla_ign.yaml":
+            assert cfg.metric_every_n_epochs == 5
+            assert cfg.early_stopping_patience == 5
+            assert cfg.num_mismatches is None
+        else:
+            assert cfg.metric_every_n_epochs == 1
+            assert cfg.early_stopping_patience == 8
+            assert cfg.num_mismatches == 3
         assert cfg.early_stopping_min_delta == pytest.approx(0.0)
 
     for cfg_path in mnist_configs:
