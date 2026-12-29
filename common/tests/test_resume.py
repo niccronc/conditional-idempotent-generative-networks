@@ -23,6 +23,7 @@ from common.config import (
 from common.training import (
     RunConfigCallback,
     build_checkpoint_callbacks,
+    build_early_stopping_callback,
     resolve_run_dirs,
 )
 
@@ -82,7 +83,7 @@ def test_checked_in_reference_yaml_configs_load_cleanly():
             assert cfg.num_mismatches is None
         else:
             assert cfg.metric_every_n_epochs == 1
-            assert cfg.early_stopping_patience == 8
+            assert cfg.early_stopping_patience == 25
             assert cfg.num_mismatches == 3
         assert cfg.early_stopping_min_delta == pytest.approx(0.0)
 
@@ -414,3 +415,92 @@ def test_in_place_resume_preserves_best_ckpt_and_applies_lr_override(tmp_path):
     last3 = torch.load(str(last_path), map_location="cpu", weights_only=False)
     assert best3["epoch"] == 5
     assert last3["epoch"] == 5
+
+
+def test_early_stopping_resume_preserves_overridden_patience(tmp_path):
+    loader = DataLoader(TensorDataset(torch.zeros(4, 1)), batch_size=4)
+    # Best val/loss=1.0 at epoch 0, strictly worsening thereafter
+    val_losses = {e: 1.0 + float(e) for e in range(10)}
+
+    # Phase 1: patience=2 -> stops at epoch 2 (wait_count=2, best_score=1.0)
+    cfg1_yaml = _write_yaml(
+        tmp_path / "es_phase1.yaml",
+        {
+            "monitor": {"metric": "val/loss", "mode": "min", "metric_every_n_epochs": 0},
+            "model": {"conditioning": "none", "latent_dim": 8, "intermediate_dim": 16},
+            "training": {"num_epochs": 10, "out_dir": str(tmp_path)},
+            "early_stopping": {"patience": 2, "min_delta": 0.0},
+        },
+    )
+    parser = cifar_main.build_cli_parser()
+    cfg1, _ = resolve_training_config(
+        parser.parse_args(["--config", str(cfg1_yaml)]), default_cifar10_config()
+    )
+    ckpt_dir, _, _, _ = resolve_run_dirs(cfg1, logging_timestamp=777)
+    es1 = build_early_stopping_callback(
+        monitor=cfg1.monitor_metric,
+        mode=cfg1.monitor_mode,
+        patience=cfg1.early_stopping_patience,
+        min_delta=cfg1.early_stopping_min_delta,
+    )
+    trainer1 = pl.Trainer(
+        accelerator="cpu",
+        devices=1,
+        max_epochs=cfg1.num_epochs,
+        logger=False,
+        enable_model_summary=False,
+        enable_progress_bar=False,
+        callbacks=[
+            *build_checkpoint_callbacks(ckpt_dir=ckpt_dir, monitor="val/loss", mode="min"),
+            RunConfigCallback(run_config=cfg1.to_run_config()),
+            es1,
+        ],
+    )
+    trainer1.fit(_ScheduledValLossModule(val_losses=val_losses), loader, loader)
+    assert es1.stopped_epoch == 2
+
+    # Phase 2: resume with higher patience=4 -> must NOT be clobbered back to 2 by load_state_dict;
+    # wait_count resumes at 2, so epochs 3 (wait=3) and 4 (wait=4) run before stopping at epoch 4.
+    last_path = ckpt_dir / "last.ckpt"
+    override_yaml = _write_yaml(
+        tmp_path / "es_phase2.yaml",
+        {"early_stopping": {"patience": 4}},
+    )
+    cfg2, _ = resolve_training_config(
+        parser.parse_args(["--resume", str(last_path), "--config", str(override_yaml)]),
+        default_cifar10_config(),
+    )
+    assert cfg2.early_stopping_patience == 4
+
+    es2 = build_early_stopping_callback(
+        monitor=cfg2.monitor_metric,
+        mode=cfg2.monitor_mode,
+        patience=cfg2.early_stopping_patience,
+        min_delta=cfg2.early_stopping_min_delta,
+    )
+    trainer2 = pl.Trainer(
+        accelerator="cpu",
+        devices=1,
+        max_epochs=cfg2.num_epochs,
+        logger=False,
+        enable_model_summary=False,
+        enable_progress_bar=False,
+        callbacks=[
+            *build_checkpoint_callbacks(ckpt_dir=ckpt_dir, monitor="val/loss", mode="min"),
+            RunConfigCallback(run_config=cfg2.to_run_config()),
+            es2,
+        ],
+    )
+    trainer2.fit(
+        _ScheduledValLossModule(val_losses=val_losses),
+        loader,
+        loader,
+        ckpt_path=str(last_path),
+    )
+
+    assert es2.patience == 4
+    assert es2.stopped_epoch == 4
+    best_ckpt = torch.load(str(ckpt_dir / "best.ckpt"), map_location="cpu", weights_only=False)
+    last_ckpt = torch.load(str(last_path), map_location="cpu", weights_only=False)
+    assert best_ckpt["epoch"] == 0
+    assert last_ckpt["epoch"] == 4
