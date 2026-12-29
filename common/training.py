@@ -232,8 +232,15 @@ class EarlyStopping(LightningEarlyStopping):
 
     ``patience`` counts consecutive recorded evaluations of ``monitor`` without
     at least ``min_delta`` improvement (ignoring intermediate epochs where a
-    periodic metric callback did not run).
+    periodic metric callback did not run). On ``--resume``, preserves the newly
+    configured ``patience`` rather than letting Lightning's ``load_state_dict``
+    overwrite it with the checkpoint's old patience value.
     """
+
+    def load_state_dict(self, state_dict: Dict[str, Any]) -> None:
+        configured_patience = self.patience
+        super().load_state_dict(state_dict)
+        self.patience = configured_patience
 
     def _should_skip_check(self, trainer: pl.Trainer) -> bool:
         if super()._should_skip_check(trainer):
