@@ -10,7 +10,7 @@ pip install -e .
 *(Or equivalently with `uv`: `uv pip install -r requirements.txt && uv pip install -e .`.)*
 
 ## Repository Layout
-- `common/`: shared dataset-agnostic tensor ops, training/eval utilities, transforms, visualization, FID metrics, and Lightning modules.
+- `common/`: shared dataset-agnostic tensor ops, image losses (`SSIMLoss`, `L1SSIMLoss`), training/eval utilities, transforms, visualization, FID metrics, and Lightning modules.
 - `MNIST/`: MNIST (`28×28` grayscale) architectures (`IGN_vanilla`, `CIGN_channel`, `CIGN_filter`), data loader, training (`main.py`), and evaluation (`evaluate.py`).
 - `CIFAR10/`: CIFAR-10 (`32×32` RGB) architectures (`IGN_vanilla`, `CIGN_channel`, `CIGN_filter`), data loader, and training (`main.py`).
 

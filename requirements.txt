@@ -1,5 +1,6 @@
 torch
 pytorch-lightning
+torchmetrics
 torchvision
 tensorboard
 matplotlib

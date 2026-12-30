@@ -176,6 +176,8 @@ def clamped_tightness_loss(
         per_sample = (pred - target).abs().flatten(1).mean(dim=1)
     elif isinstance(criterion, nn.MSELoss):
         per_sample = (pred - target).pow(2).flatten(1).mean(dim=1)
+    elif hasattr(criterion, "per_sample"):
+        per_sample = criterion.per_sample(pred, target)
     else:
         per_sample = criterion(pred, target)
 
