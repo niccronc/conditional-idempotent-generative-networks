@@ -7,6 +7,7 @@ import torch.nn as nn
 from torchmetrics.functional.image import structural_similarity_index_measure
 
 DataRange = Union[float, Tuple[float, float]]
+VALID_CRITERIA: Tuple[str, ...] = ("l1", "ssim", "l1_ssim")
 
 
 def _parse_data_range(data_range: DataRange) -> Tuple[float, float]:
@@ -172,3 +173,25 @@ class L1SSIMLoss(nn.Module):
     def forward(self, pred: torch.Tensor, target: torch.Tensor) -> torch.Tensor:
         losses = self.per_sample(pred, target)
         return losses.mean() if self.reduction == "mean" else losses
+
+
+def build_criterion(
+    criterion: str = "l1",
+    ssim_weight: float = 0.5,
+    ssim_sigma: float = 1.5,
+    data_range: DataRange = (-1.0, 1.0),
+) -> nn.Module:
+    """Build a loss criterion module from config string name."""
+    if criterion == "l1":
+        return nn.L1Loss()
+    if criterion == "ssim":
+        return SSIMLoss(data_range=data_range, sigma=ssim_sigma)
+    if criterion == "l1_ssim":
+        return L1SSIMLoss(
+            ssim_weight=ssim_weight,
+            data_range=data_range,
+            sigma=ssim_sigma,
+        )
+    raise ValueError(
+        f"criterion must be one of {VALID_CRITERIA}, got {criterion!r}."
+    )

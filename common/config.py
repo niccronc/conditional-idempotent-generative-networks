@@ -10,6 +10,7 @@ import warnings
 import torch
 import yaml
 
+from common.losses import VALID_CRITERIA
 from common.training import IMMUTABLE_RESUME_KEYS, MUTABLE_RESUME_KEYS
 
 VALID_CONDITIONING: Tuple[str, ...] = ("channel", "filter", "none")
@@ -29,6 +30,9 @@ YAML_SECTION_FIELD_MAP: Dict[str, Dict[str, str]] = {
         "dropout": "dropout",
     },
     "loss": {
+        "criterion": "criterion",
+        "ssim_weight": "ssim_weight",
+        "ssim_sigma": "ssim_sigma",
         "lrec_w": "lrec_w",
         "lidem_noise_w": "lidem_noise_w",
         "ltight_noise_w": "ltight_noise_w",
@@ -78,6 +82,9 @@ class TrainConfig:
     embedding_dim: int = 32
     dropout: float = 0.15
     # Loss
+    criterion: str = "l1"
+    ssim_weight: float = 0.5
+    ssim_sigma: float = 1.5
     lrec_w: float = 20.0
     lidem_noise_w: float = 20.0
     ltight_noise_w: float = 2.5
@@ -132,6 +139,18 @@ class TrainConfig:
             raise ValueError(f"embedding_dim must be > 0, got {self.embedding_dim}.")
         if not (0.0 <= self.dropout < 1.0):
             raise ValueError(f"dropout must be in [0, 1), got {self.dropout}.")
+        if self.criterion not in VALID_CRITERIA:
+            raise ValueError(
+                f"loss.criterion must be one of {VALID_CRITERIA}, got {self.criterion!r}."
+            )
+        if not (0.0 <= self.ssim_weight <= 1.0):
+            raise ValueError(
+                f"loss.ssim_weight must be in [0, 1], got {self.ssim_weight}."
+            )
+        if self.ssim_sigma <= 0.0:
+            raise ValueError(
+                f"loss.ssim_sigma must be > 0, got {self.ssim_sigma}."
+            )
         if (
             self.tightness_loss_ratio_cap is not None
             and self.tightness_loss_ratio_cap <= 0.0
@@ -196,6 +215,9 @@ def default_cifar10_config() -> TrainConfig:
         intermediate_dim=512,
         embedding_dim=32,
         dropout=0.15,
+        criterion="l1",
+        ssim_weight=0.5,
+        ssim_sigma=1.5,
         lrec_w=20.0,
         lidem_noise_w=20.0,
         ltight_noise_w=2.5,
@@ -230,6 +252,9 @@ def default_mnist_config() -> TrainConfig:
         intermediate_dim=512,
         embedding_dim=10,
         dropout=0.15,
+        criterion="l1",
+        ssim_weight=0.5,
+        ssim_sigma=1.5,
         lrec_w=20.0,
         lidem_noise_w=20.0,
         ltight_noise_w=2.5,
