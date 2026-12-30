@@ -20,6 +20,7 @@ from common.config import (
     load_yaml_overrides,
     resolve_training_config,
 )
+from common.losses import L1SSIMLoss, SSIMLoss
 from common.training import (
     RunConfigCallback,
     build_checkpoint_callbacks,
@@ -64,6 +65,7 @@ def test_checked_in_reference_yaml_configs_load_cleanly():
         "channel_cign.yaml",
         "filter_cign.yaml",
         "vanilla_ign.yaml",
+        "vanilla_ign_l1_ssim.yaml",
     ]
     assert [p.name for p in mnist_configs] == [
         "channel_cign.yaml",
@@ -81,10 +83,20 @@ def test_checked_in_reference_yaml_configs_load_cleanly():
             assert cfg.metric_every_n_epochs == 5
             assert cfg.early_stopping_patience == 5
             assert cfg.num_mismatches is None
+            assert cfg.criterion == "l1"
+        elif cfg_path.name == "vanilla_ign_l1_ssim.yaml":
+            assert cfg.conditioning == "none"
+            assert cfg.metric_every_n_epochs == 1
+            assert cfg.early_stopping_patience == 25
+            assert cfg.num_mismatches is None
+            assert cfg.criterion == "l1_ssim"
+            assert cfg.ssim_weight == pytest.approx(0.5)
+            assert cfg.ssim_sigma == pytest.approx(0.8)
         else:
             assert cfg.metric_every_n_epochs == 1
             assert cfg.early_stopping_patience == 25
             assert cfg.num_mismatches == 3
+            assert cfg.criterion == "l1"
         assert cfg.early_stopping_min_delta == pytest.approx(0.0)
 
     for cfg_path in mnist_configs:
@@ -95,6 +107,7 @@ def test_checked_in_reference_yaml_configs_load_cleanly():
         assert cfg.metric_every_n_epochs == 0
         assert cfg.early_stopping_patience == 5
         assert cfg.early_stopping_min_delta == pytest.approx(0.0)
+        assert cfg.criterion == "l1"
 
 
 def test_yaml_loader_rejects_unknown_sections_keys_and_invalid_values(tmp_path):
@@ -504,3 +517,116 @@ def test_early_stopping_resume_preserves_overridden_patience(tmp_path):
     last_ckpt = torch.load(str(last_path), map_location="cpu", weights_only=False)
     assert best_ckpt["epoch"] == 0
     assert last_ckpt["epoch"] == 4
+
+
+def test_yaml_criterion_config_validation_resume_immutability_and_trainer_wiring(tmp_path):
+    # Invalid criterion / ssim_weight / ssim_sigma values rejected
+    for bad_loss in (
+        {"criterion": "mse"},
+        {"criterion": "l1_ssim", "ssim_weight": 1.5},
+        {"criterion": "l1_ssim", "ssim_weight": -0.1},
+        {"criterion": "ssim", "ssim_sigma": 0.0},
+    ):
+        bad_yaml = _write_yaml(tmp_path / f"bad_{abs(hash(str(bad_loss)))}.yaml", {"loss": bad_loss})
+        with pytest.raises(ValueError):
+            load_train_config(bad_yaml, default_cifar10_config())
+
+    # Resume inherits criterion fields and rejects immutable conflicts
+    ckpt_dir = tmp_path / "checkpoints_vanilla_ign" / "ssim_run"
+    ckpt_dir.mkdir(parents=True)
+    ckpt_path = ckpt_dir / "last.ckpt"
+    saved_cfg = TrainConfig(
+        conditioning="none",
+        criterion="l1_ssim",
+        ssim_weight=0.5,
+        ssim_sigma=0.8,
+        tightness_loss_ratio_cap=1.5,
+    )
+    torch.save({"run_config": saved_cfg.to_run_config()}, str(ckpt_path))
+
+    parser = cifar_main.build_cli_parser()
+    resolved, _ = resolve_training_config(
+        parser.parse_args(["--resume", str(ckpt_path), "-e", "120"]),
+        default_cifar10_config(),
+    )
+    assert resolved.criterion == "l1_ssim"
+    assert resolved.ssim_weight == pytest.approx(0.5)
+    assert resolved.ssim_sigma == pytest.approx(0.8)
+
+    for idx, conflicting in enumerate(
+        (
+            {"loss": {"criterion": "l1"}},
+            {"loss": {"ssim_weight": 0.84}},
+            {"loss": {"ssim_sigma": 1.5}},
+        )
+    ):
+        conflict_yaml = _write_yaml(tmp_path / f"conflict_{idx}.yaml", conflicting)
+        with pytest.raises(ValueError, match="conflicting immutable config field"):
+            resolve_training_config(
+                parser.parse_args(["--resume", str(ckpt_path), "--config", str(conflict_yaml)]),
+                default_cifar10_config(),
+            )
+
+    # Legacy checkpoint without criterion keys still resumes cleanly with default l1
+    legacy_ckpt_path = ckpt_dir / "legacy.ckpt"
+    legacy_run_cfg = saved_cfg.to_run_config()
+    for k in ("criterion", "ssim_weight", "ssim_sigma"):
+        legacy_run_cfg.pop(k, None)
+    torch.save({"run_config": legacy_run_cfg}, str(legacy_ckpt_path))
+    legacy_resolved, _ = resolve_training_config(
+        parser.parse_args(["--resume", str(legacy_ckpt_path)]),
+        default_cifar10_config(),
+    )
+    assert legacy_resolved.criterion == "l1"
+
+    # Both CIFAR-10 and MNIST initialize_model wire the configured criterion
+    cifar_v = cifar_main.initialize_model(
+        TrainConfig(
+            conditioning="none",
+            latent_dim=8,
+            intermediate_dim=16,
+            criterion="l1_ssim",
+            ssim_weight=0.5,
+            ssim_sigma=0.8,
+        )
+    )
+    assert isinstance(cifar_v.criterion, L1SSIMLoss)
+    assert cifar_v.criterion.ssim_weight == pytest.approx(0.5)
+    assert cifar_v.criterion.sigma == pytest.approx(0.8)
+
+    cifar_c = cifar_main.initialize_model(
+        TrainConfig(
+            conditioning="channel",
+            latent_dim=8,
+            intermediate_dim=16,
+            embedding_dim=4,
+            criterion="ssim",
+            ssim_sigma=1.0,
+        )
+    )
+    assert isinstance(cifar_c.criterion, SSIMLoss)
+    assert cifar_c.criterion.sigma == pytest.approx(1.0)
+
+    mnist_v = mnist_main.initialize_model(
+        TrainConfig(
+            conditioning="none",
+            latent_dim=8,
+            intermediate_dim=16,
+            criterion="l1_ssim",
+            ssim_weight=0.25,
+            ssim_sigma=0.8,
+        )
+    )
+    assert isinstance(mnist_v.criterion, L1SSIMLoss)
+    assert mnist_v.criterion.ssim_weight == pytest.approx(0.25)
+
+    mnist_c = mnist_main.initialize_model(
+        TrainConfig(
+            conditioning="channel",
+            latent_dim=8,
+            intermediate_dim=16,
+            embedding_dim=4,
+            criterion="l1",
+        )
+    )
+    assert isinstance(mnist_c.criterion, nn.L1Loss)

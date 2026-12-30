@@ -1,14 +1,18 @@
 """Unit and integration tests for common.losses (SSIMLoss and L1SSIMLoss)."""
 
 import pytest
+import pytorch_lightning as pl
 import torch
 import torch.nn as nn
+from torch.utils.data import DataLoader, TensorDataset
 
+from CIFAR10.IGN_vanilla.model import VanillaIGN
+from CIFAR10.evaluate import load_trained_module
 from common.lightning_modules import (
     IdempotentNetworkWithConditioning,
     VanillaIdempotentNetwork,
 )
-from common.losses import L1SSIMLoss, SSIMLoss
+from common.losses import L1SSIMLoss, SSIMLoss, build_criterion
 from common.training import clamped_tightness_loss
 
 
@@ -228,3 +232,58 @@ def test_lightning_modules_accept_ssim_and_l1_ssim_criteria():
     total_c = sum(losses)
     assert all(torch.isfinite(t) for t in (*losses, total_c))
     total_c.backward()
+
+
+def test_build_criterion_variants_and_validation():
+    l1 = build_criterion("l1")
+    assert isinstance(l1, nn.L1Loss)
+
+    ssim = build_criterion("ssim", ssim_sigma=0.8)
+    assert isinstance(ssim, SSIMLoss)
+    assert ssim.sigma == pytest.approx(0.8)
+    assert ssim.data_range == (-1.0, 1.0)
+
+    combo = build_criterion("l1_ssim", ssim_weight=0.5, ssim_sigma=0.8)
+    assert isinstance(combo, L1SSIMLoss)
+    assert combo.ssim_weight == pytest.approx(0.5)
+    assert combo.sigma == pytest.approx(0.8)
+    assert combo.data_range == (-1.0, 1.0)
+
+    with pytest.raises(ValueError, match="criterion"):
+        build_criterion("mse")
+
+
+def test_evaluate_loads_l1_ssim_checkpoint_cleanly(tmp_path):
+    net = VanillaIGN(data_channels=3, latent_dim=8, intermediate_dim=16, dropout_prob=0.15)
+    module = VanillaIdempotentNetwork(
+        model=net,
+        criterion=L1SSIMLoss(ssim_weight=0.5, sigma=0.8),
+        image_shape=(3, 32, 32),
+        tightness_loss_ratio_cap=1.5,
+    )
+    loader = DataLoader(TensorDataset(torch.randn(4, 3, 32, 32), torch.zeros(4, dtype=torch.long)), batch_size=2)
+    trainer = pl.Trainer(
+        accelerator="cpu",
+        devices=1,
+        max_epochs=1,
+        limit_train_batches=1,
+        logger=False,
+        enable_checkpointing=False,
+        enable_model_summary=False,
+        enable_progress_bar=False,
+    )
+    trainer.fit(module, loader)
+    ckpt_path = tmp_path / "best.ckpt"
+    trainer.save_checkpoint(str(ckpt_path))
+
+    loaded = load_trained_module(
+        ckpt_path=ckpt_path,
+        conditioning="none",
+        latent_dim=8,
+        intermediate_dim=16,
+        dropout=0.15,
+        device=torch.device("cpu"),
+    )
+    with torch.no_grad():
+        out = loaded(torch.randn(2, 3, 32, 32))
+    assert out.shape == (2, 3, 32, 32)

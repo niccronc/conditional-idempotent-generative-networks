@@ -24,6 +24,7 @@ from common.lightning_modules import (
     IdempotentNetworkWithConditioning,
     VanillaIdempotentNetwork,
 )
+from common.losses import build_criterion
 from common.metrics import DEFAULT_FID_DIMS, MultiScaleFIDMetric
 from common.training import (
     MetricCallback,
@@ -56,6 +57,11 @@ def load_data(config: TrainConfig):
 
 
 def initialize_model(config: TrainConfig):
+    criterion = build_criterion(
+        criterion=config.criterion,
+        ssim_weight=config.ssim_weight,
+        ssim_sigma=config.ssim_sigma,
+    )
     if config.conditioning == "none":
         net = VanillaIGN(
             data_channels=MNIST_IMAGE_SHAPE[0],
@@ -66,6 +72,7 @@ def initialize_model(config: TrainConfig):
         return VanillaIdempotentNetwork(
             model=net,
             lr=config.learning_rate,
+            criterion=criterion,
             lrec_w=config.lrec_w,
             lidem_w=config.lidem_noise_w,
             ltight_w=config.ltight_noise_w,
@@ -97,6 +104,7 @@ def initialize_model(config: TrainConfig):
         prior=prior,
         model=net,
         lr=config.learning_rate,
+        criterion=criterion,
         lrec_w=config.lrec_w,
         lidem_noise_w=config.lidem_noise_w,
         ltight_noise_w=config.ltight_noise_w,

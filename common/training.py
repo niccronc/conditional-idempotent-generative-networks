@@ -27,6 +27,9 @@ IMMUTABLE_RESUME_KEYS: Tuple[str, ...] = (
     "ltight_mismatch_w",
     "tightness_loss_ratio_cap",
     "num_mismatches",
+    "criterion",
+    "ssim_weight",
+    "ssim_sigma",
     "monitor_metric",
     "monitor_mode",
 )
