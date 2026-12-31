@@ -10,6 +10,7 @@ from CIFAR10.CIGN_filter.model_with_filter_conditioning import (
     CIGNWithFilterConditioning,
 )
 from CIFAR10.IGN_vanilla.model import VanillaIGN
+from CIFAR10.IGN_vanilla.resnet import ResNetVanillaIGN
 
 
 def test_vanilla_ign_cifar10_forward_shapes_and_bounds():
@@ -76,3 +77,31 @@ def test_cifar10_models_respect_custom_dropout(dropout_prob):
     for net in (v, c, f):
         assert net.discriminator.dropout_1.p == pytest.approx(dropout_prob)
         assert net.generator.dropout_1.p == pytest.approx(dropout_prob)
+
+
+def test_resnet_vanilla_ign_shapes_bottleneck_bounds_dropout_and_params():
+    torch.manual_seed(0)
+    small = ResNetVanillaIGN(
+        data_channels=3, latent_dim=16, intermediate_dim=8, dropout_prob=0.2
+    )
+    x = torch.randn(4, 3, 32, 32, requires_grad=True)
+    z = small.discriminator(x)
+    assert z.shape == (4, 8, 4, 4)
+    # No Sigmoid bottleneck: spatial latent spans both negative and positive values
+    assert z.min().item() < 0.0 and z.max().item() > 0.0
+
+    out = small.generator(z)
+    assert out.shape == (4, 3, 32, 32)
+    assert torch.all(out >= -1.0) and torch.all(out <= 1.0)
+
+    out.abs().mean().backward()
+    assert x.grad is not None and torch.isfinite(x.grad).all()
+
+    dropouts = [m.p for m in small.modules() if isinstance(m, torch.nn.Dropout)]
+    assert len(dropouts) > 0
+    assert all(p == pytest.approx(0.2) for p in dropouts)
+
+    # Full CIFAR-10 configuration (ld=96, id=32 -> 4x4x32=512 bottleneck): ~16-17M params
+    full = ResNetVanillaIGN(data_channels=3, latent_dim=96, intermediate_dim=32, dropout_prob=0.15)
+    n_params = sum(p.numel() for p in full.parameters())
+    assert 15_500_000 < n_params < 18_500_000

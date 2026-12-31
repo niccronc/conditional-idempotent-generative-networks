@@ -18,6 +18,7 @@ from CIFAR10.CIGN_filter.model_with_filter_conditioning import (
     CIGNWithFilterConditioning,
 )
 from CIFAR10.IGN_vanilla.model import VanillaIGN
+from CIFAR10.IGN_vanilla.resnet import ResNetVanillaIGN
 from common.lightning_modules import (
     IdempotentNetworkWithConditioning,
     VanillaIdempotentNetwork,
@@ -41,6 +42,7 @@ def test_cli_defaults_and_overrides():
     defaults = eval_cli.argument_parser(["--ckpt", "dummy.ckpt"])
     assert defaults.ckpt == "dummy.ckpt"
     assert defaults.conditioning == "none"
+    assert defaults.backbone == "dcgan"
     assert defaults.latent_dim == 96
     assert defaults.intermediate_dim == 512
     assert defaults.embedding_dim == 32
@@ -381,3 +383,61 @@ def test_evaluate_filter_cign_checkpoint_load_and_skip_fid(tmp_path):
     with Image.open(grid_path) as img:
         assert img.mode == "RGB"
         assert img.size == (10 * 32 + 11 * 2, 5 * 32 + 6 * 2)
+
+
+def test_evaluate_resnet_vanilla_ign_checkpoint_roundtrip(tmp_path):
+    pl.seed_everything(0)
+    device = torch.device("cpu")
+
+    parsed = eval_cli.argument_parser(
+        ["--ckpt", "dummy.ckpt", "-c", "none", "--backbone", "resnet", "-ld", "8", "-id", "4"]
+    )
+    assert parsed.backbone == "resnet"
+
+    images = torch.rand(8, 3, 32, 32) * 2.0 - 1.0
+    labels = torch.zeros(8, dtype=torch.long)
+    loader = DataLoader(TensorDataset(images, labels), batch_size=4)
+
+    net = ResNetVanillaIGN(data_channels=3, latent_dim=8, intermediate_dim=4, dropout_prob=0.15)
+    module = VanillaIdempotentNetwork(model=net, lr=1e-3, image_shape=(3, 32, 32))
+
+    ckpt_path = tmp_path / "resnet_vanilla.ckpt"
+    trainer = pl.Trainer(
+        accelerator="cpu",
+        devices=1,
+        max_steps=1,
+        limit_val_batches=0,
+        logger=False,
+        enable_checkpointing=False,
+        enable_model_summary=False,
+        enable_progress_bar=False,
+    )
+    trainer.fit(module, loader)
+    trainer.save_checkpoint(str(ckpt_path))
+
+    loaded = eval_cli.load_trained_module(
+        ckpt_path=ckpt_path,
+        conditioning="none",
+        backbone="resnet",
+        latent_dim=8,
+        intermediate_dim=4,
+        dropout=0.15,
+        device=device,
+    )
+    assert isinstance(loaded, VanillaIdempotentNetwork)
+    assert isinstance(loaded.model, ResNetVanillaIGN)
+
+    out_dir = tmp_path / "eval_resnet"
+    eval_cli.evaluate_module(
+        module=loaded,
+        conditioning="none",
+        val_dataset=None,
+        out_dir=out_dir,
+        device=device,
+        skip_fid=True,
+    )
+    grid_path = out_dir / "vanilla_ign_grid_5x5.png"
+    assert grid_path.exists()
+    with Image.open(grid_path) as img:
+        assert img.mode == "RGB"
+        assert img.size == (5 * 32 + 6 * 2, 5 * 32 + 6 * 2)

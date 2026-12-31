@@ -68,6 +68,7 @@ def test_checked_in_reference_yaml_configs_load_cleanly():
         "filter_cign.yaml",
         "vanilla_ign.yaml",
         "vanilla_ign_l1_ssim.yaml",
+        "vanilla_ign_resnet.yaml",
     ]
     assert [p.name for p in mnist_configs] == [
         "channel_cign.yaml",
@@ -83,6 +84,7 @@ def test_checked_in_reference_yaml_configs_load_cleanly():
         assert cfg.monitor_mode == "min"
         if cfg_path.name == "vanilla_ign.yaml":
             assert cfg.conditioning == "none"
+            assert cfg.backbone == "dcgan"
             assert cfg.metric_every_n_epochs == 5
             assert cfg.early_stopping_patience == 5
             assert cfg.num_mismatches is None
@@ -93,6 +95,7 @@ def test_checked_in_reference_yaml_configs_load_cleanly():
             assert cfg.tight_noise_loss.criterion == "l1"
         elif cfg_path.name == "vanilla_ign_l1_ssim.yaml":
             assert cfg.conditioning == "none"
+            assert cfg.backbone == "dcgan"
             assert cfg.metric_every_n_epochs == 1
             assert cfg.early_stopping_patience == 25
             assert cfg.num_mismatches is None
@@ -105,7 +108,22 @@ def test_checked_in_reference_yaml_configs_load_cleanly():
             assert cfg.tight_noise_loss == TightnessLossTermConfig(
                 weight=2.5, criterion="l1", ratio_cap=1.5
             )
+        elif cfg_path.name == "vanilla_ign_resnet.yaml":
+            assert cfg.conditioning == "none"
+            assert cfg.backbone == "resnet"
+            assert cfg.intermediate_dim == 32
+            assert cfg.metric_every_n_epochs == 1
+            assert cfg.early_stopping_patience == 25
+            assert cfg.num_mismatches is None
+            assert cfg.idem_mismatch_loss is None
+            assert cfg.tight_mismatch_loss is None
+            assert cfg.rec_loss == LossTermConfig(weight=20.0, criterion="l1")
+            assert cfg.idem_noise_loss == LossTermConfig(weight=20.0, criterion="l1")
+            assert cfg.tight_noise_loss == TightnessLossTermConfig(
+                weight=2.5, criterion="l1", ratio_cap=1.5
+            )
         else:
+            assert cfg.backbone == "dcgan"
             assert cfg.metric_every_n_epochs == 1
             assert cfg.early_stopping_patience == 25
             assert cfg.num_mismatches == 3
@@ -713,3 +731,65 @@ def test_yaml_criterion_config_validation_resume_immutability_and_trainer_wiring
     assert isinstance(mnist_v.rec_criterion, L1SSIMLoss)
     assert mnist_v.rec_criterion.ssim_weight == pytest.approx(0.25)
     assert isinstance(mnist_v.idem_criterion, nn.L1Loss)
+
+
+def test_backbone_config_validation_and_resume_immutability(tmp_path):
+    bad_backbone = _write_yaml(tmp_path / "bad_bb.yaml", {"model": {"backbone": "unet"}})
+    with pytest.raises(ValueError, match="backbone"):
+        load_train_config(bad_backbone, default_cifar10_config())
+
+    # Stage 1 guard: resnet backbone only supported for Vanilla IGN (conditioning='none')
+    for cond in ("channel", "filter"):
+        bad_cond = _write_yaml(
+            tmp_path / f"bad_resnet_{cond}.yaml",
+            {"model": {"conditioning": cond, "backbone": "resnet"}},
+        )
+        with pytest.raises(ValueError, match="backbone='resnet'"):
+            load_train_config(bad_cond, default_cifar10_config())
+
+    # MNIST trainer explicitly rejects resnet backbone
+    with pytest.raises(ValueError, match="backbone='dcgan'"):
+        mnist_main.initialize_model(
+            TrainConfig(conditioning="none", backbone="resnet", latent_dim=8, intermediate_dim=4)
+        )
+
+    # Resume preserves backbone='resnet' and rejects conflicting backbone='dcgan'
+    ckpt_dir = tmp_path / "checkpoints_vanilla_ign" / "resnet_run"
+    ckpt_dir.mkdir(parents=True)
+    ckpt_path = ckpt_dir / "last.ckpt"
+    saved_cfg = TrainConfig(
+        conditioning="none",
+        backbone="resnet",
+        latent_dim=96,
+        intermediate_dim=32,
+        tight_noise_loss=TightnessLossTermConfig(weight=2.5, ratio_cap=1.5),
+    )
+    torch.save({"run_config": saved_cfg.to_run_config()}, str(ckpt_path))
+
+    parser = cifar_main.build_cli_parser()
+    resolved, _ = resolve_training_config(
+        parser.parse_args(["--resume", str(ckpt_path), "-e", "120"]),
+        default_cifar10_config(),
+    )
+    assert resolved.backbone == "resnet"
+
+    conflict_yaml = _write_yaml(
+        tmp_path / "conflict_bb.yaml",
+        {"model": {"conditioning": "none", "backbone": "dcgan"}},
+    )
+    with pytest.raises(ValueError, match="conflicting immutable config field"):
+        resolve_training_config(
+            parser.parse_args(["--resume", str(ckpt_path), "--config", str(conflict_yaml)]),
+            default_cifar10_config(),
+        )
+
+    # Legacy checkpoint without backbone key defaults cleanly to 'dcgan'
+    legacy_path = ckpt_dir / "legacy_no_bb.ckpt"
+    legacy_cfg = saved_cfg.to_run_config()
+    legacy_cfg.pop("backbone", None)
+    torch.save({"run_config": legacy_cfg}, str(legacy_path))
+    legacy_resolved, _ = resolve_training_config(
+        parser.parse_args(["--resume", str(legacy_path)]),
+        default_cifar10_config(),
+    )
+    assert legacy_resolved.backbone == "dcgan"

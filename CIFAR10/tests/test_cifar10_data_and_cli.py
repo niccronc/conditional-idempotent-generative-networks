@@ -19,6 +19,7 @@ from CIFAR10.CIGN_filter.model_with_filter_conditioning import (
     CIGNWithFilterConditioning,
 )
 from CIFAR10.IGN_vanilla.model import VanillaIGN
+from CIFAR10.IGN_vanilla.resnet import ResNetVanillaIGN
 from CIFAR10.data import build_cifar10_transforms
 from common.config import default_cifar10_config, load_train_config
 from common.lightning_modules import (
@@ -138,6 +139,21 @@ def test_initialize_model_all_three_modes(
         assert module.tightness_loss_ratio_cap_noise == pytest.approx(1.5)
         assert module.tightness_loss_ratio_cap_mismatch == pytest.approx(1.5)
     assert module.model.discriminator.dropout_1.p == pytest.approx(0.2)
+
+
+def test_initialize_model_resnet_vanilla_ign():
+    config = default_cifar10_config(conditioning="none")
+    config.backbone = "resnet"
+    config.latent_dim = 8
+    config.intermediate_dim = 4
+    config.dropout = 0.2
+    config.tight_noise_loss.ratio_cap = 1.5
+    module = cifar_main.initialize_model(config)
+
+    assert isinstance(module, VanillaIdempotentNetwork)
+    assert isinstance(module.model, ResNetVanillaIGN)
+    assert module.image_shape == (3, 32, 32)
+    assert module.tightness_loss_ratio_cap == pytest.approx(1.5)
 
 
 def test_build_trainer_configures_static_checkpoint_and_rgb_sample_grid(tmp_path):

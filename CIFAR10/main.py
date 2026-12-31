@@ -15,6 +15,7 @@ from CIFAR10.CIGN_filter.model_with_filter_conditioning import (
     CIGNWithFilterConditioning,
 )
 from CIFAR10.IGN_vanilla.model import VanillaIGN
+from CIFAR10.IGN_vanilla.resnet import ResNetVanillaIGN
 from CIFAR10.data import create_cifar10_dataloaders
 from common.config import (
     TrainConfig,
@@ -75,7 +76,8 @@ def initialize_model(config: TrainConfig):
     tight_noise_criterion = _criterion_from_term(config.tight_noise_loss)
 
     if config.conditioning == "none":
-        net = VanillaIGN(
+        net_cls = ResNetVanillaIGN if config.backbone == "resnet" else VanillaIGN
+        net = net_cls(
             data_channels=CIFAR10_IMAGE_SHAPE[0],
             latent_dim=config.latent_dim,
             intermediate_dim=config.intermediate_dim,
