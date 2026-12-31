@@ -14,6 +14,7 @@ from common.losses import VALID_CRITERIA
 from common.training import IMMUTABLE_RESUME_KEYS, MUTABLE_RESUME_KEYS
 
 VALID_CONDITIONING: Tuple[str, ...] = ("channel", "filter", "none")
+VALID_BACKBONES: Tuple[str, ...] = ("dcgan", "resnet")
 VALID_MONITOR_MODES: Tuple[str, ...] = ("min", "max")
 
 LOSS_TERM_KEYS: Tuple[str, ...] = ("weight", "criterion", "ssim_weight", "ssim_sigma")
@@ -39,6 +40,7 @@ YAML_SECTION_FIELD_MAP: Dict[str, Dict[str, str]] = {
     },
     "model": {
         "conditioning": "conditioning",
+        "backbone": "backbone",
         "latent_dim": "latent_dim",
         "intermediate_dim": "intermediate_dim",
         "embedding_dim": "embedding_dim",
@@ -150,6 +152,7 @@ class TrainConfig:
     metric_every_n_epochs: int = 5
     # Model
     conditioning: str = "channel"
+    backbone: str = "dcgan"
     latent_dim: int = 96
     intermediate_dim: int = 512
     embedding_dim: int = 32
@@ -217,6 +220,14 @@ class TrainConfig:
         if self.conditioning not in VALID_CONDITIONING:
             raise ValueError(
                 f"conditioning must be one of {VALID_CONDITIONING}, got {self.conditioning!r}."
+            )
+        if self.backbone not in VALID_BACKBONES:
+            raise ValueError(
+                f"model.backbone must be one of {VALID_BACKBONES}, got {self.backbone!r}."
+            )
+        if self.backbone == "resnet" and self.conditioning != "none":
+            raise ValueError(
+                "model.backbone='resnet' is currently only supported for Vanilla IGN (conditioning='none')."
             )
         if self.latent_dim <= 0:
             raise ValueError(f"latent_dim must be > 0, got {self.latent_dim}.")
@@ -321,6 +332,7 @@ def default_cifar10_config(conditioning: str = "channel") -> TrainConfig:
         monitor_mode="min",
         metric_every_n_epochs=5,
         conditioning=conditioning,
+        backbone="dcgan",
         latent_dim=96,
         intermediate_dim=512,
         embedding_dim=32,
@@ -355,6 +367,7 @@ def default_mnist_config(conditioning: str = "channel") -> TrainConfig:
         monitor_mode="min",
         metric_every_n_epochs=0,
         conditioning=conditioning,
+        backbone="dcgan",
         latent_dim=16,
         intermediate_dim=512,
         embedding_dim=10,

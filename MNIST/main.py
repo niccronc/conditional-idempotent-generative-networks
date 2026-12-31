@@ -65,6 +65,10 @@ def _criterion_from_term(term):
 
 
 def initialize_model(config: TrainConfig):
+    if config.backbone != "dcgan":
+        raise ValueError(
+            f"MNIST currently supports model.backbone='dcgan' only, got {config.backbone!r}."
+        )
     rec_criterion = _criterion_from_term(config.rec_loss)
     idem_noise_criterion = _criterion_from_term(config.idem_noise_loss)
     tight_noise_criterion = _criterion_from_term(config.tight_noise_loss)

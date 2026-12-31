@@ -14,6 +14,7 @@ import torch.nn as nn
 
 IMMUTABLE_RESUME_KEYS: Tuple[str, ...] = (
     "conditioning",
+    "backbone",
     "latent_dim",
     "intermediate_dim",
     "embedding_dim",

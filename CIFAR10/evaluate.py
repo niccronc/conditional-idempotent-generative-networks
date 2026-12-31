@@ -18,6 +18,7 @@ from CIFAR10.CIGN_filter.model_with_filter_conditioning import (
     CIGNWithFilterConditioning,
 )
 from CIFAR10.IGN_vanilla.model import VanillaIGN
+from CIFAR10.IGN_vanilla.resnet import ResNetVanillaIGN
 from CIFAR10.data import build_cifar10_transforms
 from common.lightning_modules import (
     IdempotentNetworkWithConditioning,
@@ -52,6 +53,13 @@ def argument_parser(argv: Optional[Sequence[str]] = None):
         choices=["none", "channel", "filter"],
         default="none",
         help="Model type to load ('none' for vanilla IGN, or 'channel'/'filter' for CIGN)",
+    )
+    parser.add_argument(
+        "--backbone",
+        type=str,
+        choices=["dcgan", "resnet"],
+        default="dcgan",
+        help="Backbone architecture ('dcgan' default, or 'resnet' for ResNetVanillaIGN)",
     )
     parser.add_argument("-ld", "--latent-dim", type=int, default=96, help="Base channel width")
     parser.add_argument(
@@ -151,12 +159,14 @@ def load_trained_module(
     dropout: float = 0.15,
     num_classes: int = 10,
     device: Optional[torch.device] = None,
+    backbone: str = "dcgan",
 ):
     """Load a trained CIFAR-10 Vanilla IGN or CIGN Lightning checkpoint onto ``device``."""
     target_device = resolve_device("auto") if device is None else device
 
     if conditioning == "none":
-        net = VanillaIGN(
+        net_cls = ResNetVanillaIGN if backbone == "resnet" else VanillaIGN
+        net = net_cls(
             data_channels=CIFAR10_IMAGE_SHAPE[0],
             latent_dim=latent_dim,
             intermediate_dim=intermediate_dim,
@@ -448,6 +458,7 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
     module = load_trained_module(
         ckpt_path=args.ckpt,
         conditioning=args.conditioning,
+        backbone=args.backbone,
         latent_dim=args.latent_dim,
         intermediate_dim=args.intermediate_dim,
         embedding_dim=args.embedding_dim,
