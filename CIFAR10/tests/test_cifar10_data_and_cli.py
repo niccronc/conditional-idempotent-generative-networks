@@ -72,7 +72,9 @@ def test_config_defaults_and_yaml_capacity_override(tmp_path):
     assert defaults.num_epochs == 100
     assert defaults.conditioning == "channel"
     assert defaults.noise_std == pytest.approx(0.0)
-    assert defaults.tightness_loss_ratio_cap is None
+    assert defaults.tight_noise_loss.ratio_cap is None
+    assert defaults.tight_mismatch_loss is not None
+    assert defaults.tight_mismatch_loss.ratio_cap is None
     assert defaults.num_mismatches is None
     assert defaults.sample_generation_every_n_epochs == 5
     assert defaults.metric_every_n_epochs == 5
@@ -87,7 +89,10 @@ def test_config_defaults_and_yaml_capacity_override(tmp_path):
         yaml.safe_dump(
             {
                 "model": {"conditioning": "filter", "latent_dim": 128},
-                "loss": {"tightness_loss_ratio_cap": 1.5},
+                "loss": {
+                    "tight_noise": {"weight": 2.5, "ratio_cap": 1.5},
+                    "tight_mismatch": {"weight": 1.0, "ratio_cap": 2.0},
+                },
                 "data": {"noise_std": 0.05},
             }
         ),
@@ -97,7 +102,9 @@ def test_config_defaults_and_yaml_capacity_override(tmp_path):
     assert large.conditioning == "filter"
     assert large.latent_dim == 128
     assert large.noise_std == pytest.approx(0.05)
-    assert large.tightness_loss_ratio_cap == pytest.approx(1.5)
+    assert large.tight_noise_loss.ratio_cap == pytest.approx(1.5)
+    assert large.tight_mismatch_loss is not None
+    assert large.tight_mismatch_loss.ratio_cap == pytest.approx(2.0)
 
 
 @pytest.mark.parametrize(
@@ -111,20 +118,25 @@ def test_config_defaults_and_yaml_capacity_override(tmp_path):
 def test_initialize_model_all_three_modes(
     conditioning, expected_module_cls, expected_net_cls
 ):
-    config = default_cifar10_config()
-    config.conditioning = conditioning
+    config = default_cifar10_config(conditioning=conditioning)
     config.latent_dim = 8
     config.intermediate_dim = 16
     config.embedding_dim = 4
     config.dropout = 0.2
-    config.tightness_loss_ratio_cap = 1.5
+    config.tight_noise_loss.ratio_cap = 1.5
+    if config.tight_mismatch_loss is not None:
+        config.tight_mismatch_loss.ratio_cap = 1.5
     module = cifar_main.initialize_model(config)
 
     assert isinstance(module, expected_module_cls)
     assert isinstance(module.model, expected_net_cls)
     assert module.image_shape == (3, 32, 32)
     assert module.clamp_range is None
-    assert module.tightness_loss_ratio_cap == pytest.approx(1.5)
+    if conditioning == "none":
+        assert module.tightness_loss_ratio_cap == pytest.approx(1.5)
+    else:
+        assert module.tightness_loss_ratio_cap_noise == pytest.approx(1.5)
+        assert module.tightness_loss_ratio_cap_mismatch == pytest.approx(1.5)
     assert module.model.discriminator.dropout_1.p == pytest.approx(0.2)
 
 

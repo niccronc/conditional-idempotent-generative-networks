@@ -13,13 +13,16 @@ model:
   dropout: 0.15
 
 loss:
-  lrec_w: 20.0
-  lidem_noise_w: 20.0
-  ltight_noise_w: 2.5
-  lidem_mismatch_w: 3.0
-  ltight_mismatch_w: 1.0
-  tightness_loss_ratio_cap: 1.5
-  num_mismatches: null
+  rec:
+    weight: 20.0
+    criterion: l1
+  idem_noise:
+    weight: 20.0
+    criterion: l1
+  tight_noise:
+    weight: 2.5
+    criterion: l1
+    ratio_cap: 1.5
 
 data:
   data_root: cifar10

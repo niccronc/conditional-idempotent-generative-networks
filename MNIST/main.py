@@ -56,12 +56,19 @@ def load_data(config: TrainConfig):
     )
 
 
-def initialize_model(config: TrainConfig):
-    criterion = build_criterion(
-        criterion=config.criterion,
-        ssim_weight=config.ssim_weight,
-        ssim_sigma=config.ssim_sigma,
+def _criterion_from_term(term):
+    return build_criterion(
+        criterion=term.criterion,
+        ssim_weight=term.ssim_weight,
+        ssim_sigma=term.ssim_sigma,
     )
+
+
+def initialize_model(config: TrainConfig):
+    rec_criterion = _criterion_from_term(config.rec_loss)
+    idem_noise_criterion = _criterion_from_term(config.idem_noise_loss)
+    tight_noise_criterion = _criterion_from_term(config.tight_noise_loss)
+
     if config.conditioning == "none":
         net = VanillaIGN(
             data_channels=MNIST_IMAGE_SHAPE[0],
@@ -72,13 +79,20 @@ def initialize_model(config: TrainConfig):
         return VanillaIdempotentNetwork(
             model=net,
             lr=config.learning_rate,
-            criterion=criterion,
-            lrec_w=config.lrec_w,
-            lidem_w=config.lidem_noise_w,
-            ltight_w=config.ltight_noise_w,
+            rec_criterion=rec_criterion,
+            idem_criterion=idem_noise_criterion,
+            tight_criterion=tight_noise_criterion,
+            lrec_w=config.rec_loss.weight,
+            lidem_w=config.idem_noise_loss.weight,
+            ltight_w=config.tight_noise_loss.weight,
             image_shape=MNIST_IMAGE_SHAPE,
-            tightness_loss_ratio_cap=config.tightness_loss_ratio_cap,
+            tightness_loss_ratio_cap=config.tight_noise_loss.ratio_cap,
         )
+
+    assert config.idem_mismatch_loss is not None
+    assert config.tight_mismatch_loss is not None
+    idem_mismatch_criterion = _criterion_from_term(config.idem_mismatch_loss)
+    tight_mismatch_criterion = _criterion_from_term(config.tight_mismatch_loss)
 
     prior = torch.distributions.Normal(
         torch.zeros(*MNIST_IMAGE_SHAPE),
@@ -104,14 +118,19 @@ def initialize_model(config: TrainConfig):
         prior=prior,
         model=net,
         lr=config.learning_rate,
-        criterion=criterion,
-        lrec_w=config.lrec_w,
-        lidem_noise_w=config.lidem_noise_w,
-        ltight_noise_w=config.ltight_noise_w,
-        lidem_mismatch_w=config.lidem_mismatch_w,
-        ltight_mismatch_w=config.ltight_mismatch_w,
+        rec_criterion=rec_criterion,
+        idem_noise_criterion=idem_noise_criterion,
+        tight_noise_criterion=tight_noise_criterion,
+        idem_mismatch_criterion=idem_mismatch_criterion,
+        tight_mismatch_criterion=tight_mismatch_criterion,
+        lrec_w=config.rec_loss.weight,
+        lidem_noise_w=config.idem_noise_loss.weight,
+        ltight_noise_w=config.tight_noise_loss.weight,
+        lidem_mismatch_w=config.idem_mismatch_loss.weight,
+        ltight_mismatch_w=config.tight_mismatch_loss.weight,
         num_mismatches=config.num_mismatches,
-        tightness_loss_ratio_cap=config.tightness_loss_ratio_cap,
+        tightness_loss_ratio_cap_noise=config.tight_noise_loss.ratio_cap,
+        tightness_loss_ratio_cap_mismatch=config.tight_mismatch_loss.ratio_cap,
     )
 
 
