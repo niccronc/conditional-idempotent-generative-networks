@@ -161,9 +161,10 @@ def test_yaml_config_model_init_and_trainer_builder(tmp_path):
                     "dropout": 0.2,
                 },
                 "loss": {
-                    "lidem_mismatch_w": 8.0,
+                    "idem_mismatch": {"weight": 8.0},
                     "num_mismatches": 2,
-                    "tightness_loss_ratio_cap": 1.5,
+                    "tight_noise": {"weight": 2.5, "ratio_cap": 1.5},
+                    "tight_mismatch": {"weight": 1.0, "ratio_cap": 1.5},
                 },
                 "training": {"out_dir": str(tmp_path)},
                 "callbacks": {"sample_generation_every_n_epochs": 3},
@@ -179,13 +180,13 @@ def test_yaml_config_model_init_and_trainer_builder(tmp_path):
     assert module.model.generator.dropout_1.p == pytest.approx(0.2)
     assert module.lidem_mismatch_w == 8.0
     assert module.num_mismatches == 2
-    assert module.tightness_loss_ratio_cap == pytest.approx(1.5)
+    assert module.tightness_loss_ratio_cap_noise == pytest.approx(1.5)
+    assert module.tightness_loss_ratio_cap_mismatch == pytest.approx(1.5)
     assert module.clamp_range is None
 
     # Dropout propagates across channel CIGN and vanilla IGN too
     for cond in ("channel", "none"):
-        cond_cfg = default_mnist_config()
-        cond_cfg.conditioning = cond
+        cond_cfg = default_mnist_config(conditioning=cond)
         cond_cfg.latent_dim = 8
         cond_cfg.intermediate_dim = 16
         cond_cfg.dropout = 0.25
@@ -235,8 +236,7 @@ def test_model_checkpoint_uses_static_best_filename_without_version_suffix(tmp_p
         def configure_optimizers(self):
             return torch.optim.SGD(self.parameters(), lr=0.1)
 
-    config = default_mnist_config()
-    config.conditioning = "none"
+    config = default_mnist_config(conditioning="none")
     config.num_epochs = 3
     config.out_dir = str(tmp_path)
     config.sample_generation_every_n_epochs = 0

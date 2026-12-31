@@ -287,3 +287,62 @@ def test_evaluate_loads_l1_ssim_checkpoint_cleanly(tmp_path):
     with torch.no_grad():
         out = loaded(torch.randn(2, 3, 32, 32))
     assert out.shape == (2, 3, 32, 32)
+
+
+def test_lightning_modules_per_term_criteria_and_calibrated_tightness_cap():
+    torch.manual_seed(11)
+    x = torch.empty(4, 3, 32, 32).uniform_(-1.0, 1.0)
+    y = torch.tensor([0, 1, 2, 3], dtype=torch.long)
+
+    # Vanilla IGN: L1+SSIM only on L_rec, pure L1 on L_idem and L_tight (with L1-calibrated cap)
+    rec_crit = L1SSIMLoss(ssim_weight=0.1, sigma=0.8)
+    l1 = nn.L1Loss()
+    vanilla = VanillaIdempotentNetwork(
+        model=_TinyUnconditionalNet(channels=3),
+        rec_criterion=rec_crit,
+        idem_criterion=l1,
+        tight_criterion=l1,
+        image_shape=(3, 32, 32),
+        tightness_loss_ratio_cap=1.5,
+    )
+    torch.manual_seed(42)
+    l_rec, l_idem, l_tight = vanilla.get_losses(x)
+    with torch.no_grad():
+        fx = vanilla(x)
+        expected_rec = vanilla.lrec_w * rec_crit(fx, x)
+        # Re-sample the exact same noise to verify tight cap uses L1(fx, x), not L1SSIM(fx, x)
+        torch.manual_seed(42)
+        x_noise = torch.randn_like(x)
+        fnoise = vanilla(x_noise)
+        expected_tight = -vanilla.ltight_w * clamped_tightness_loss(
+            vanilla(fnoise),
+            fnoise,
+            rec_loss_raw=l1(fx, x),
+            clamp_ratio=1.5,
+            criterion=l1,
+        )
+    assert torch.isclose(l_rec, expected_rec, atol=1e-6)
+    assert torch.isclose(l_tight, expected_tight, atol=1e-6)
+    (l_rec + l_idem + l_tight).backward()
+
+    # CIGN: independent per-term criteria and independent noise vs mismatch tightness caps
+    cond = IdempotentNetworkWithConditioning(
+        prior=None,
+        model=_TinyConditionalNet(channels=3, num_classes=10),
+        rec_criterion=L1SSIMLoss(ssim_weight=0.1, sigma=0.8),
+        idem_noise_criterion=nn.L1Loss(),
+        tight_noise_criterion=nn.L1Loss(),
+        idem_mismatch_criterion=L1SSIMLoss(ssim_weight=0.2, sigma=0.8),
+        tight_mismatch_criterion=nn.L1Loss(),
+        tightness_loss_ratio_cap_noise=1.5,
+        tightness_loss_ratio_cap_mismatch=2.0,
+        num_classes=10,
+        num_mismatches=2,
+        image_shape=(3, 32, 32),
+    )
+    assert cond.tightness_loss_ratio_cap_noise == pytest.approx(1.5)
+    assert cond.tightness_loss_ratio_cap_mismatch == pytest.approx(2.0)
+    losses = cond.get_losses(x, y)
+    total_c = sum(losses)
+    assert all(torch.isfinite(t) for t in (*losses, total_c))
+    total_c.backward()

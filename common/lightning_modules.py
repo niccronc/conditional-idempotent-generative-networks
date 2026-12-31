@@ -18,6 +18,11 @@ from common.training import (
 )
 
 
+def _validate_ratio_cap(name: str, value: Optional[float]) -> None:
+    if value is not None and value <= 0.0:
+        raise ValueError(f"{name} must be > 0, got {value}.")
+
+
 class IdempotentNetworkWithConditioning(pl.LightningModule):
     """Conditional Idempotent Generative Network (CIGN) Lightning module."""
 
@@ -36,18 +41,50 @@ class IdempotentNetworkWithConditioning(pl.LightningModule):
         num_mismatches: Optional[int] = None,
         image_shape: Optional[Sequence[int]] = None,
         tightness_loss_ratio_cap: Optional[float] = None,
+        rec_criterion: Optional[nn.Module] = None,
+        idem_noise_criterion: Optional[nn.Module] = None,
+        tight_noise_criterion: Optional[nn.Module] = None,
+        idem_mismatch_criterion: Optional[nn.Module] = None,
+        tight_mismatch_criterion: Optional[nn.Module] = None,
+        tightness_loss_ratio_cap_noise: Optional[float] = None,
+        tightness_loss_ratio_cap_mismatch: Optional[float] = None,
     ):
         super().__init__()
-        if tightness_loss_ratio_cap is not None and tightness_loss_ratio_cap <= 0.0:
-            raise ValueError(
-                f"tightness_loss_ratio_cap must be > 0, got {tightness_loss_ratio_cap}."
-            )
+        _validate_ratio_cap("tightness_loss_ratio_cap", tightness_loss_ratio_cap)
+        _validate_ratio_cap(
+            "tightness_loss_ratio_cap_noise", tightness_loss_ratio_cap_noise
+        )
+        _validate_ratio_cap(
+            "tightness_loss_ratio_cap_mismatch", tightness_loss_ratio_cap_mismatch
+        )
+
         self.prior = prior
         self.model = model
         self.model_copy = freeze_model(deepcopy(model))
 
         self.lr = lr
-        self.criterion = L1Loss() if criterion is None else criterion
+        base_criterion = L1Loss() if criterion is None else criterion
+        self.criterion = base_criterion
+        self.rec_criterion = (
+            base_criterion if rec_criterion is None else rec_criterion
+        )
+        self.idem_noise_criterion = (
+            base_criterion if idem_noise_criterion is None else idem_noise_criterion
+        )
+        self.tight_noise_criterion = (
+            base_criterion if tight_noise_criterion is None else tight_noise_criterion
+        )
+        self.idem_mismatch_criterion = (
+            base_criterion
+            if idem_mismatch_criterion is None
+            else idem_mismatch_criterion
+        )
+        self.tight_mismatch_criterion = (
+            base_criterion
+            if tight_mismatch_criterion is None
+            else tight_mismatch_criterion
+        )
+
         self.lrec_w = lrec_w
         self.lidem_noise_w = lidem_noise_w
         self.ltight_noise_w = ltight_noise_w
@@ -56,6 +93,16 @@ class IdempotentNetworkWithConditioning(pl.LightningModule):
         self.num_classes = num_classes
         self.num_mismatches = num_mismatches
         self.tightness_loss_ratio_cap = tightness_loss_ratio_cap
+        self.tightness_loss_ratio_cap_noise = (
+            tightness_loss_ratio_cap
+            if tightness_loss_ratio_cap_noise is None
+            else tightness_loss_ratio_cap_noise
+        )
+        self.tightness_loss_ratio_cap_mismatch = (
+            tightness_loss_ratio_cap
+            if tightness_loss_ratio_cap_mismatch is None
+            else tightness_loss_ratio_cap_mismatch
+        )
         self.clamp_range: Optional[Tuple[float, float]] = None
         if image_shape is not None:
             self.image_shape: Tuple[int, ...] = tuple(image_shape)
@@ -75,6 +122,19 @@ class IdempotentNetworkWithConditioning(pl.LightningModule):
 
     def on_test_epoch_start(self) -> None:
         sync_frozen_model(self.model, self.model_copy)
+
+    def _rec_scale_for(
+        self,
+        tight_criterion: nn.Module,
+        fx: torch.Tensor,
+        x: torch.Tensor,
+        rec_raw: torch.Tensor,
+    ) -> torch.Tensor:
+        """Compute detached reconstruction scale in ``tight_criterion``'s metric."""
+        if tight_criterion is self.rec_criterion:
+            return rec_raw
+        with torch.no_grad():
+            return tight_criterion(fx, x)
 
     def get_losses(
         self,
@@ -104,27 +164,35 @@ class IdempotentNetworkWithConditioning(pl.LightningModule):
         fmismatch, _ = self(x_mismatch, y_mismatch)
         fmismatch_d = fmismatch.detach()
 
-        rec_raw = self.criterion(fx, x)
+        rec_raw = self.rec_criterion(fx, x)
         l_rec = self.lrec_w * rec_raw
-        l_noise_idem = self.lidem_noise_w * self.criterion(
+        l_noise_idem = self.lidem_noise_w * self.idem_noise_criterion(
             self.model_copy(fnoise, y_noise)[0], fnoise
+        )
+        noise_rec_scale = self._rec_scale_for(
+            self.tight_noise_criterion, fx, x, rec_raw
         )
         l_noise_tight = -self.ltight_noise_w * clamped_tightness_loss(
             self(fnoise_d, y_noise)[0],
             fnoise_d,
-            rec_loss_raw=rec_raw,
-            clamp_ratio=self.tightness_loss_ratio_cap,
-            criterion=self.criterion,
+            rec_loss_raw=noise_rec_scale,
+            clamp_ratio=self.tightness_loss_ratio_cap_noise,
+            criterion=self.tight_noise_criterion,
         )
-        l_mismatch_idem = self.lidem_mismatch_w * self.criterion(
+        l_mismatch_idem = self.lidem_mismatch_w * self.idem_mismatch_criterion(
             self.model_copy(fmismatch, y_mismatch)[0], fmismatch
+        )
+        mismatch_rec_scale = (
+            noise_rec_scale
+            if self.tight_mismatch_criterion is self.tight_noise_criterion
+            else self._rec_scale_for(self.tight_mismatch_criterion, fx, x, rec_raw)
         )
         l_mismatch_tight = -self.ltight_mismatch_w * clamped_tightness_loss(
             self(fmismatch_d, y_mismatch)[0],
             fmismatch_d,
-            rec_loss_raw=rec_raw,
-            clamp_ratio=self.tightness_loss_ratio_cap,
-            criterion=self.criterion,
+            rec_loss_raw=mismatch_rec_scale,
+            clamp_ratio=self.tightness_loss_ratio_cap_mismatch,
+            criterion=self.tight_mismatch_criterion,
         )
 
         return l_rec, l_noise_idem, l_noise_tight, l_mismatch_idem, l_mismatch_tight
@@ -211,17 +279,28 @@ class VanillaIdempotentNetwork(pl.LightningModule):
         ltight_w: float = 2.5,
         image_shape: Sequence[int] = (1, 28, 28),
         tightness_loss_ratio_cap: Optional[float] = None,
+        rec_criterion: Optional[nn.Module] = None,
+        idem_criterion: Optional[nn.Module] = None,
+        tight_criterion: Optional[nn.Module] = None,
     ):
         super().__init__()
-        if tightness_loss_ratio_cap is not None and tightness_loss_ratio_cap <= 0.0:
-            raise ValueError(
-                f"tightness_loss_ratio_cap must be > 0, got {tightness_loss_ratio_cap}."
-            )
+        _validate_ratio_cap("tightness_loss_ratio_cap", tightness_loss_ratio_cap)
         self.model = model
         self.model_copy = freeze_model(deepcopy(model))
 
         self.lr = lr
-        self.criterion = L1Loss() if criterion is None else criterion
+        base_criterion = L1Loss() if criterion is None else criterion
+        self.criterion = base_criterion
+        self.rec_criterion = (
+            base_criterion if rec_criterion is None else rec_criterion
+        )
+        self.idem_criterion = (
+            base_criterion if idem_criterion is None else idem_criterion
+        )
+        self.tight_criterion = (
+            base_criterion if tight_criterion is None else tight_criterion
+        )
+
         self.lrec_w = lrec_w
         self.lidem_w = lidem_w
         self.ltight_w = ltight_w
@@ -260,15 +339,20 @@ class VanillaIdempotentNetwork(pl.LightningModule):
         fnoise = self(x_noise)
         fnoise_d = fnoise.detach()
 
-        rec_raw = self.criterion(fx, x)
+        rec_raw = self.rec_criterion(fx, x)
         l_rec = self.lrec_w * rec_raw
-        l_idem = self.lidem_w * self.criterion(self.model_copy(fnoise), fnoise)
+        l_idem = self.lidem_w * self.idem_criterion(self.model_copy(fnoise), fnoise)
+        if self.tight_criterion is self.rec_criterion:
+            tight_rec_scale = rec_raw
+        else:
+            with torch.no_grad():
+                tight_rec_scale = self.tight_criterion(fx, x)
         l_tight = -self.ltight_w * clamped_tightness_loss(
             self(fnoise_d),
             fnoise_d,
-            rec_loss_raw=rec_raw,
+            rec_loss_raw=tight_rec_scale,
             clamp_ratio=self.tightness_loss_ratio_cap,
-            criterion=self.criterion,
+            criterion=self.tight_criterion,
         )
 
         return l_rec, l_idem, l_tight
