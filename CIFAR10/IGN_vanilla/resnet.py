@@ -4,16 +4,20 @@ import torch
 import torch.nn as nn
 
 
-def _resolve_num_groups(channels: int, max_groups: int = 32) -> int:
-    """Return the largest divisor of ``channels`` that is <= ``max_groups``."""
-    for groups in range(min(channels, max_groups), 0, -1):
-        if channels % groups == 0:
-            return groups
-    return 1
+def _conv3x3(in_channels: int, out_channels: int, stride: int = 1) -> nn.Conv2d:
+    """3x3 bias-free convolution (bias omitted before BatchNorm and to avoid noise-collapse bias)."""
+    return nn.Conv2d(
+        in_channels,
+        out_channels,
+        kernel_size=3,
+        stride=stride,
+        padding=1,
+        bias=False,
+    )
 
 
 class ResBlock(nn.Module):
-    """Pre-activation residual block using GroupNorm, SiLU, and Dropout."""
+    """Pre-activation residual block using BatchNorm2d, SiLU, and Dropout."""
 
     def __init__(
         self,
@@ -22,17 +26,17 @@ class ResBlock(nn.Module):
         dropout_prob: float = 0.15,
     ) -> None:
         super().__init__()
-        self.norm1 = nn.GroupNorm(_resolve_num_groups(in_channels), in_channels)
+        self.norm1 = nn.BatchNorm2d(in_channels)
         self.act1 = nn.SiLU()
-        self.conv1 = nn.Conv2d(in_channels, out_channels, kernel_size=3, padding=1)
-        self.norm2 = nn.GroupNorm(_resolve_num_groups(out_channels), out_channels)
+        self.conv1 = _conv3x3(in_channels, out_channels)
+        self.norm2 = nn.BatchNorm2d(out_channels)
         self.act2 = nn.SiLU()
         self.dropout = nn.Dropout(dropout_prob)
-        self.conv2 = nn.Conv2d(out_channels, out_channels, kernel_size=3, padding=1)
+        self.conv2 = _conv3x3(out_channels, out_channels)
         self.skip = (
             nn.Identity()
             if in_channels == out_channels
-            else nn.Conv2d(in_channels, out_channels, kernel_size=1)
+            else nn.Conv2d(in_channels, out_channels, kernel_size=1, bias=False)
         )
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
@@ -53,25 +57,25 @@ class ResNetDiscriminator(nn.Module):
     ) -> None:
         super().__init__()
         c = latent_dim
-        self.stem = nn.Conv2d(input_channels, c, kernel_size=3, padding=1)
+        self.stem = _conv3x3(input_channels, c)
 
         # 32x32 -> 16x16
         self.block1 = ResBlock(c, c, dropout_prob=dropout_prob)
-        self.down1 = nn.Conv2d(c, c * 2, kernel_size=3, stride=2, padding=1)
+        self.down1 = _conv3x3(c, c * 2, stride=2)
 
         # 16x16 -> 8x8
         self.block2 = ResBlock(c * 2, c * 2, dropout_prob=dropout_prob)
-        self.down2 = nn.Conv2d(c * 2, c * 4, kernel_size=3, stride=2, padding=1)
+        self.down2 = _conv3x3(c * 2, c * 4, stride=2)
 
         # 8x8 -> 4x4
         self.block3 = ResBlock(c * 4, c * 4, dropout_prob=dropout_prob)
-        self.down3 = nn.Conv2d(c * 4, c * 4, kernel_size=3, stride=2, padding=1)
+        self.down3 = _conv3x3(c * 4, c * 4, stride=2)
 
         # 4x4 spatial bottleneck (no Sigmoid saturation)
         self.block4 = ResBlock(c * 4, c * 4, dropout_prob=dropout_prob)
-        self.out_norm = nn.GroupNorm(_resolve_num_groups(c * 4), c * 4)
+        self.out_norm = nn.BatchNorm2d(c * 4)
         self.out_act = nn.SiLU()
-        self.out_proj = nn.Conv2d(c * 4, output_dim, kernel_size=3, padding=1)
+        self.out_proj = _conv3x3(c * 4, output_dim)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         h = self.stem(x)
@@ -94,37 +98,38 @@ class ResNetGenerator(nn.Module):
     ) -> None:
         super().__init__()
         c = latent_dim
-        self.entry = nn.Conv2d(input_dim, c * 4, kernel_size=3, padding=1)
+        self.entry_norm = nn.BatchNorm2d(input_dim)
+        self.entry = _conv3x3(input_dim, c * 4)
         self.block1 = ResBlock(c * 4, c * 4, dropout_prob=dropout_prob)
 
         # 4x4 -> 8x8
         self.up1 = nn.Sequential(
             nn.Upsample(scale_factor=2, mode="nearest"),
-            nn.Conv2d(c * 4, c * 4, kernel_size=3, padding=1),
+            _conv3x3(c * 4, c * 4),
         )
         self.block2 = ResBlock(c * 4, c * 4, dropout_prob=dropout_prob)
 
         # 8x8 -> 16x16
         self.up2 = nn.Sequential(
             nn.Upsample(scale_factor=2, mode="nearest"),
-            nn.Conv2d(c * 4, c * 2, kernel_size=3, padding=1),
+            _conv3x3(c * 4, c * 2),
         )
         self.block3 = ResBlock(c * 2, c * 2, dropout_prob=dropout_prob)
 
         # 16x16 -> 32x32
         self.up3 = nn.Sequential(
             nn.Upsample(scale_factor=2, mode="nearest"),
-            nn.Conv2d(c * 2, c, kernel_size=3, padding=1),
+            _conv3x3(c * 2, c),
         )
         self.block4 = ResBlock(c, c, dropout_prob=dropout_prob)
 
-        self.out_norm = nn.GroupNorm(_resolve_num_groups(c), c)
+        self.out_norm = nn.BatchNorm2d(c)
         self.out_act = nn.SiLU()
-        self.out_conv = nn.Conv2d(c, output_channels, kernel_size=3, padding=1)
+        self.out_conv = _conv3x3(c, output_channels)
         self.final_activation = nn.Tanh()
 
     def forward(self, z: torch.Tensor) -> torch.Tensor:
-        h = self.block1(self.entry(z))
+        h = self.block1(self.entry(self.entry_norm(z)))
         h = self.block2(self.up1(h))
         h = self.block3(self.up2(h))
         h = self.block4(self.up3(h))

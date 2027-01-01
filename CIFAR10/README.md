@@ -14,7 +14,7 @@ pip install -r requirements.txt && pip install -e .
 ### Reference Configs (`CIFAR10/configs/`)
 - `configs/vanilla_ign.yaml`: Unconditional Vanilla IGN baseline (`ld=96, id=512, dropout=0.15, tight_noise.ratio_cap=1.5`, ~15.5M params, L1 loss).
 - `configs/vanilla_ign_l1_ssim.yaml`: Unconditional Vanilla IGN with `L1 + SSIM` on `loss.rec` only (`criterion=l1_ssim, ssim_weight=0.1, ssim_sigma=0.8` for a 7×7 window on 32×32 RGB) while `loss.idem_noise` and `loss.tight_noise` (`ratio_cap=1.5`) stay pure `l1`, per-epoch `val/fid_2048`, `patience=25`.
-- `configs/vanilla_ign_resnet.yaml`: Unconditional ResNet Vanilla IGN (`backbone=resnet, ld=96, id=32` → `4×4×32=512` spatial bottleneck without `Sigmoid`, GroupNorm + SiLU + Upsample+Conv2d, ~16.8M params, pure `l1`, per-epoch `val/fid_2048`, `patience=25`).
+- `configs/vanilla_ign_resnet.yaml`: Unconditional ResNet Vanilla IGN (`backbone=resnet, ld=96, id=32` → `4×4×32=512` spatial bottleneck without `Sigmoid`, BatchNorm2d + SiLU + bias-free Conv2d + Upsample+Conv2d, ~16.8M params, pure `l1`, per-epoch `val/fid_2048`, `patience=25`).
 - `configs/channel_cign.yaml`: Channel-conditioned CIGN (`ld=96, id=512, ed=32`, ~15.7M params).
 - `configs/filter_cign.yaml`: Filter-conditioned CIGN (`ld=96, id=512, ed=32`, ~2.8M params).
 

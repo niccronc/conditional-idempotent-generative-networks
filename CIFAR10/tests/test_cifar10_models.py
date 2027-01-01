@@ -11,6 +11,7 @@ from CIFAR10.CIGN_filter.model_with_filter_conditioning import (
 )
 from CIFAR10.IGN_vanilla.model import VanillaIGN
 from CIFAR10.IGN_vanilla.resnet import ResNetVanillaIGN
+from common.training import sync_frozen_model
 
 
 def test_vanilla_ign_cifar10_forward_shapes_and_bounds():
@@ -105,3 +106,31 @@ def test_resnet_vanilla_ign_shapes_bottleneck_bounds_dropout_and_params():
     full = ResNetVanillaIGN(data_channels=3, latent_dim=96, intermediate_dim=32, dropout_prob=0.15)
     n_params = sum(p.numel() for p in full.parameters())
     assert 15_500_000 < n_params < 18_500_000
+
+
+def test_resnet_vanilla_ign_uses_batchnorm_bias_free_convs_and_syncs_buffers():
+    torch.manual_seed(0)
+    src = ResNetVanillaIGN(
+        data_channels=3, latent_dim=16, intermediate_dim=8, dropout_prob=0.15
+    )
+    dst = ResNetVanillaIGN(
+        data_channels=3, latent_dim=16, intermediate_dim=8, dropout_prob=0.15
+    )
+
+    group_norms = [m for m in src.modules() if isinstance(m, torch.nn.GroupNorm)]
+    batch_norms = [m for m in src.modules() if isinstance(m, torch.nn.BatchNorm2d)]
+    convs = [m for m in src.modules() if isinstance(m, torch.nn.Conv2d)]
+
+    assert len(group_norms) == 0
+    assert len(batch_norms) == 19
+    assert isinstance(src.generator.entry_norm, torch.nn.BatchNorm2d)
+    assert src.generator.entry_norm.num_features == 8
+    assert len(convs) > 0
+    assert all(conv.bias is None for conv in convs)
+
+    src.train()
+    x = torch.randn(4, 3, 32, 32)
+    _ = src(x)
+    sync_frozen_model(src, dst)
+    for b_src, b_dst in zip(src.buffers(), dst.buffers()):
+        assert torch.equal(b_src, b_dst)
