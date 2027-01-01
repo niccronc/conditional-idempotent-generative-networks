@@ -68,6 +68,13 @@ def test_cifar10_parameter_counts_scale_and_preserve_filter_efficiency():
     # Filter CIGN remains >4x smaller than Channel CIGN at same width
     assert p_c96 / p_f96 > 4.0
 
+    # Wider Filter CIGN (ld=256, id=512, ed=32): ~10.94M params (3.8x wider than ld=96)
+    filter_256 = CIGNWithFilterConditioning(
+        latent_dim=256, intermediate_dim=512, embedding_dim=32
+    )
+    p_f256 = sum(p.numel() for p in filter_256.parameters())
+    assert 10_500_000 < p_f256 < 11_500_000
+
 
 @pytest.mark.parametrize("dropout_prob", [0.0, 0.25])
 def test_cifar10_models_respect_custom_dropout(dropout_prob):

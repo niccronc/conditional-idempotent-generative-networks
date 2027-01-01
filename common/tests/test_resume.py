@@ -67,6 +67,7 @@ def test_checked_in_reference_yaml_configs_load_cleanly():
         "channel_cign.yaml",
         "channel_cign_k32.yaml",
         "filter_cign.yaml",
+        "filter_cign_wide.yaml",
         "vanilla_ign.yaml",
         "vanilla_ign_l1_ssim.yaml",
         "vanilla_ign_resnet.yaml",
@@ -80,7 +81,7 @@ def test_checked_in_reference_yaml_configs_load_cleanly():
     for cfg_path in cifar_configs:
         cfg = load_train_config(cfg_path, default_cifar10_config())
         assert cfg.tight_noise_loss.ratio_cap == pytest.approx(1.5)
-        assert cfg.latent_dim == 96
+        assert cfg.latent_dim == (256 if cfg_path.name == "filter_cign_wide.yaml" else 96)
         assert cfg.monitor_metric == "val/fid_2048"
         assert cfg.monitor_mode == "min"
         if cfg_path.name == "vanilla_ign.yaml":

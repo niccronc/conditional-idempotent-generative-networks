@@ -17,7 +17,8 @@ pip install -r requirements.txt && pip install -e .
 - `configs/vanilla_ign_resnet.yaml`: Unconditional ResNet Vanilla IGN (`backbone=resnet, ld=96, id=32` → `4×4×32=512` spatial bottleneck without `Sigmoid`, BatchNorm2d + SiLU + bias-free Conv2d + Upsample+Conv2d, ~16.8M params, pure `l1`, per-epoch `val/fid_2048`, `patience=25`).
 - `configs/channel_cign.yaml`: Channel-conditioned CIGN (`ld=96, id=512, ed=32, cond_channels=1`, ~15.7M params).
 - `configs/channel_cign_k32.yaml`: Multi-channel Channel-conditioned CIGN (`ld=96, id=512, ed=32, cond_channels=32`, ~18.5M params; controlled ablation expanding per-layer spatial conditioning from 1 to 32 channels).
-- `configs/filter_cign.yaml`: Filter-conditioned CIGN (`ld=96, id=512, ed=32`, ~2.8M params).
+- `configs/filter_cign.yaml`: Filter-conditioned CIGN (`ld=96, id=512, ed=32`, ~2.9M params).
+- `configs/filter_cign_wide.yaml`: Wider Filter-conditioned CIGN (`ld=256, id=512, ed=32`, ~10.94M params; controlled capacity ablation vs. `ld=96`).
 
 All YAML fields are grouped into `seed`, `monitor` (`metric`, `mode`, `metric_every_n_epochs` — shared by `best.ckpt` and `early_stopping`), `model`, `loss`, `data`, `training`, `callbacks` (`sample_generation_every_n_epochs`), and `early_stopping` (`patience`, `min_delta`; `patience: 0` disables). Reference CIFAR-10 CIGN configs monitor `val/fid_2048` every epoch (`mode: min`, `metric_every_n_epochs: 1`, `patience: 25`, `num_mismatches: 3`, evaluated on 250 fixed-seed samples/class = 2,500 total). Training images also apply runtime `RandomHorizontalFlip(p=0.5)`.
 
@@ -39,8 +40,11 @@ PYTORCH_ENABLE_MPS_FALLBACK=1 python main.py --config configs/channel_cign.yaml
 # Channel-conditioned CIGN (k=32 conditioning channels per layer)
 PYTORCH_ENABLE_MPS_FALLBACK=1 python main.py --config configs/channel_cign_k32.yaml
 
-# Filter-conditioned CIGN
+# Filter-conditioned CIGN (ld=96 baseline, ~2.9M params)
 PYTORCH_ENABLE_MPS_FALLBACK=1 python main.py --config configs/filter_cign.yaml
+
+# Wider Filter-conditioned CIGN (ld=256, ~10.94M params)
+PYTORCH_ENABLE_MPS_FALLBACK=1 python main.py --config configs/filter_cign_wide.yaml
 
 # Resume an existing run in place for more epochs (auto-restores all saved config)
 PYTORCH_ENABLE_MPS_FALLBACK=1 python main.py --resume checkpoints_vanilla_ign/<run_id>/last.ckpt -e 100
