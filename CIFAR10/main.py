@@ -122,6 +122,7 @@ def initialize_model(config: TrainConfig):
             embedding_dim=config.embedding_dim,
             dropout_prob=config.dropout,
             num_classes=CIFAR10_NUM_CLASSES,
+            cond_channels=config.cond_channels,
         )
     return IdempotentNetworkWithConditioning(
         prior=prior,

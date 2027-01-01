@@ -65,6 +65,7 @@ def test_checked_in_reference_yaml_configs_load_cleanly():
     mnist_configs = sorted((REPO_ROOT / "MNIST" / "configs").glob("*.yaml"))
     assert [p.name for p in cifar_configs] == [
         "channel_cign.yaml",
+        "channel_cign_k32.yaml",
         "filter_cign.yaml",
         "vanilla_ign.yaml",
         "vanilla_ign_l1_ssim.yaml",
@@ -124,6 +125,7 @@ def test_checked_in_reference_yaml_configs_load_cleanly():
             )
         else:
             assert cfg.backbone == "dcgan"
+            assert cfg.cond_channels == (32 if cfg_path.name == "channel_cign_k32.yaml" else 1)
             assert cfg.metric_every_n_epochs == 1
             assert cfg.early_stopping_patience == 25
             assert cfg.num_mismatches == 3
@@ -793,3 +795,74 @@ def test_backbone_config_validation_and_resume_immutability(tmp_path):
         default_cifar10_config(),
     )
     assert legacy_resolved.backbone == "dcgan"
+
+
+def test_cond_channels_config_validation_and_resume_immutability(tmp_path):
+    for bad_k in (0, -1, True):
+        bad_yaml = _write_yaml(
+            tmp_path / f"bad_k_{bad_k}.yaml",
+            {"model": {"conditioning": "channel", "cond_channels": bad_k}},
+        )
+        with pytest.raises(ValueError, match="cond_channels"):
+            load_train_config(bad_yaml, default_cifar10_config())
+
+    # cond_channels > 1 only permitted for channel conditioning
+    for cond in ("filter", "none"):
+        bad_cond = _write_yaml(
+            tmp_path / f"bad_k_{cond}.yaml",
+            {"model": {"conditioning": cond, "cond_channels": 8}},
+        )
+        with pytest.raises(ValueError, match="cond_channels"):
+            load_train_config(bad_cond, default_cifar10_config())
+
+    # Resume preserves cond_channels=32 and rejects conflicting cond_channels=1
+    ckpt_dir = tmp_path / "checkpoints_with_channel_conditioning" / "k32_run"
+    ckpt_dir.mkdir(parents=True)
+    ckpt_path = ckpt_dir / "last.ckpt"
+    saved_cfg = TrainConfig(
+        conditioning="channel",
+        cond_channels=32,
+        latent_dim=96,
+        intermediate_dim=512,
+        embedding_dim=32,
+    )
+    torch.save({"run_config": saved_cfg.to_run_config()}, str(ckpt_path))
+
+    parser = cifar_main.build_cli_parser()
+    resolved, _ = resolve_training_config(
+        parser.parse_args(["--resume", str(ckpt_path), "-e", "120"]),
+        default_cifar10_config(),
+    )
+    assert resolved.cond_channels == 32
+
+    conflict_yaml = _write_yaml(
+        tmp_path / "conflict_k.yaml",
+        {"model": {"conditioning": "channel", "cond_channels": 1}},
+    )
+    with pytest.raises(ValueError, match="conflicting immutable config field"):
+        resolve_training_config(
+            parser.parse_args(["--resume", str(ckpt_path), "--config", str(conflict_yaml)]),
+            default_cifar10_config(),
+        )
+
+    # Legacy checkpoint without cond_channels defaults to 1 and rejects conflicting k=32
+    legacy_path = ckpt_dir / "legacy_no_k.ckpt"
+    legacy_cfg = saved_cfg.to_run_config()
+    legacy_cfg.pop("cond_channels", None)
+    torch.save({"run_config": legacy_cfg}, str(legacy_path))
+
+    legacy_resolved, _ = resolve_training_config(
+        parser.parse_args(["--resume", str(legacy_path)]),
+        default_cifar10_config(),
+    )
+    assert legacy_resolved.cond_channels == 1
+
+    legacy_conflict = _write_yaml(
+        tmp_path / "legacy_conflict_k.yaml",
+        {"model": {"conditioning": "channel", "cond_channels": 32}},
+    )
+    with pytest.raises(ValueError, match="conflicting immutable config field"):
+        resolve_training_config(
+            parser.parse_args(["--resume", str(legacy_path), "--config", str(legacy_conflict)]),
+            default_cifar10_config(),
+        )

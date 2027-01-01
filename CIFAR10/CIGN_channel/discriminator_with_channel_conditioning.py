@@ -13,24 +13,28 @@ class DiscriminatorWithChannelConditioning(nn.Module):
         embedding_dim: int = 32,
         dropout_prob: float = 0.15,
         num_classes: int = 10,
+        cond_channels: int = 1,
     ):
         super().__init__()
+        if isinstance(cond_channels, bool) or not isinstance(cond_channels, int) or cond_channels < 1:
+            raise ValueError(f"cond_channels must be an integer >= 1, got {cond_channels!r}.")
         self.input_channels = input_channels
         self.latent_dim = latent_dim
         self.output_dim = output_dim
         self.embedding_dim = embedding_dim
         self.dropout_prob = dropout_prob
         self.num_classes = num_classes
+        self.cond_channels = cond_channels
 
         # Image layers
         self.activation = nn.LeakyReLU(0.2, inplace=True)
         self.final_activation = nn.Sigmoid()
 
-        self.conv_1 = nn.Conv2d(self.input_channels + 1, self.latent_dim, 4, 2, 1, bias=False)
-        self.conv_2 = nn.Conv2d(self.latent_dim + 1, self.latent_dim * 2, 4, 2, 1, bias=False)
-        self.conv_3 = nn.Conv2d(self.latent_dim * 2 + 1, self.latent_dim * 4, 4, 2, 1, bias=False)
-        self.conv_4 = nn.Conv2d(self.latent_dim * 4 + 1, self.latent_dim * 8, 4, 2, 1, bias=False)
-        self.conv_5 = nn.Conv2d(self.latent_dim * 8 + 1, self.output_dim, 2, 1, 0, bias=False)
+        self.conv_1 = nn.Conv2d(self.input_channels + self.cond_channels, self.latent_dim, 4, 2, 1, bias=False)
+        self.conv_2 = nn.Conv2d(self.latent_dim + self.cond_channels, self.latent_dim * 2, 4, 2, 1, bias=False)
+        self.conv_3 = nn.Conv2d(self.latent_dim * 2 + self.cond_channels, self.latent_dim * 4, 4, 2, 1, bias=False)
+        self.conv_4 = nn.Conv2d(self.latent_dim * 4 + self.cond_channels, self.latent_dim * 8, 4, 2, 1, bias=False)
+        self.conv_5 = nn.Conv2d(self.latent_dim * 8 + self.cond_channels, self.output_dim, 2, 1, 0, bias=False)
 
         self.dropout_1 = nn.Dropout(self.dropout_prob)
         self.dropout_2 = nn.Dropout(self.dropout_prob)
@@ -47,30 +51,30 @@ class DiscriminatorWithChannelConditioning(nn.Module):
         self.label_embedder = nn.Embedding(
             num_embeddings=self.num_classes, embedding_dim=self.embedding_dim
         )
-        self.linear_1 = nn.Linear(self.embedding_dim, 32 * 32)
-        self.linear_2 = nn.Linear(self.embedding_dim, 16 * 16)
-        self.linear_3 = nn.Linear(self.embedding_dim, 8 * 8)
-        self.linear_4 = nn.Linear(self.embedding_dim, 4 * 4)
-        self.linear_5 = nn.Linear(self.embedding_dim, 2 * 2)
+        self.linear_1 = nn.Linear(self.embedding_dim, self.cond_channels * 32 * 32)
+        self.linear_2 = nn.Linear(self.embedding_dim, self.cond_channels * 16 * 16)
+        self.linear_3 = nn.Linear(self.embedding_dim, self.cond_channels * 8 * 8)
+        self.linear_4 = nn.Linear(self.embedding_dim, self.cond_channels * 4 * 4)
+        self.linear_5 = nn.Linear(self.embedding_dim, self.cond_channels * 2 * 2)
 
         self.label_activation_function = nn.Tanh()
 
     def forward(self, input: torch.Tensor, label: torch.Tensor):
         label_embedded = self.label_embedder(label)
         label_contribution_layer_1 = self.label_activation_function(
-            self.linear_1(label_embedded).view(-1, 1, 32, 32)
+            self.linear_1(label_embedded).view(-1, self.cond_channels, 32, 32)
         )
         label_contribution_layer_2 = self.label_activation_function(
-            self.linear_2(label_embedded).view(-1, 1, 16, 16)
+            self.linear_2(label_embedded).view(-1, self.cond_channels, 16, 16)
         )
         label_contribution_layer_3 = self.label_activation_function(
-            self.linear_3(label_embedded).view(-1, 1, 8, 8)
+            self.linear_3(label_embedded).view(-1, self.cond_channels, 8, 8)
         )
         label_contribution_layer_4 = self.label_activation_function(
-            self.linear_4(label_embedded).view(-1, 1, 4, 4)
+            self.linear_4(label_embedded).view(-1, self.cond_channels, 4, 4)
         )
         label_contribution_layer_5 = self.label_activation_function(
-            self.linear_5(label_embedded).view(-1, 1, 2, 2)
+            self.linear_5(label_embedded).view(-1, self.cond_channels, 2, 2)
         )
 
         # (B, 3, 32, 32) -> (B, latent_dim, 16, 16)

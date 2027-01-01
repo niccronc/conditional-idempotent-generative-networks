@@ -20,6 +20,7 @@ class CIGNWithChannelConditioning(nn.Module):
         embedding_dim: int = 32,
         dropout_prob: float = 0.15,
         num_classes: int = 10,
+        cond_channels: int = 1,
     ):
         super().__init__()
         self.discriminator = DiscriminatorWithChannelConditioning(
@@ -29,6 +30,7 @@ class CIGNWithChannelConditioning(nn.Module):
             embedding_dim=embedding_dim,
             dropout_prob=dropout_prob,
             num_classes=num_classes,
+            cond_channels=cond_channels,
         )
         self.generator = GeneratorWithChannelConditioning(
             input_dim=intermediate_dim,
@@ -37,6 +39,7 @@ class CIGNWithChannelConditioning(nn.Module):
             embedding_dim=embedding_dim,
             dropout_prob=dropout_prob,
             num_classes=num_classes,
+            cond_channels=cond_channels,
         )
 
     def forward(self, x: torch.Tensor, y: torch.Tensor):

@@ -41,6 +41,7 @@ YAML_SECTION_FIELD_MAP: Dict[str, Dict[str, str]] = {
     "model": {
         "conditioning": "conditioning",
         "backbone": "backbone",
+        "cond_channels": "cond_channels",
         "latent_dim": "latent_dim",
         "intermediate_dim": "intermediate_dim",
         "embedding_dim": "embedding_dim",
@@ -153,6 +154,7 @@ class TrainConfig:
     # Model
     conditioning: str = "channel"
     backbone: str = "dcgan"
+    cond_channels: int = 1
     latent_dim: int = 96
     intermediate_dim: int = 512
     embedding_dim: int = 32
@@ -228,6 +230,19 @@ class TrainConfig:
         if self.backbone == "resnet" and self.conditioning != "none":
             raise ValueError(
                 "model.backbone='resnet' is currently only supported for Vanilla IGN (conditioning='none')."
+            )
+        if (
+            isinstance(self.cond_channels, bool)
+            or not isinstance(self.cond_channels, int)
+            or self.cond_channels < 1
+        ):
+            raise ValueError(
+                f"model.cond_channels must be an integer >= 1, got {self.cond_channels!r}."
+            )
+        if self.cond_channels != 1 and self.conditioning != "channel":
+            raise ValueError(
+                "model.cond_channels > 1 is only supported for channel conditioning "
+                f"(conditioning='channel'), got conditioning={self.conditioning!r}."
             )
         if self.latent_dim <= 0:
             raise ValueError(f"latent_dim must be > 0, got {self.latent_dim}.")
@@ -333,6 +348,7 @@ def default_cifar10_config(conditioning: str = "channel") -> TrainConfig:
         metric_every_n_epochs=5,
         conditioning=conditioning,
         backbone="dcgan",
+        cond_channels=1,
         latent_dim=96,
         intermediate_dim=512,
         embedding_dim=32,
@@ -368,6 +384,7 @@ def default_mnist_config(conditioning: str = "channel") -> TrainConfig:
         metric_every_n_epochs=0,
         conditioning=conditioning,
         backbone="dcgan",
+        cond_channels=1,
         latent_dim=16,
         intermediate_dim=512,
         embedding_dim=10,
@@ -418,6 +435,7 @@ def _partial_mapping_matches(override: Mapping[str, Any], saved: Any) -> bool:
 def _upgrade_legacy_run_config(saved_config: Mapping[str, Any]) -> Dict[str, Any]:
     """Translate legacy flat-loss ``run_config`` dicts into the nested per-term schema."""
     upgraded = dict(saved_config)
+    upgraded.setdefault("cond_channels", 1)
     if "rec_loss" in upgraded:
         return upgraded
 

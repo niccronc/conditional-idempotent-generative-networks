@@ -134,3 +134,50 @@ def test_resnet_vanilla_ign_uses_batchnorm_bias_free_convs_and_syncs_buffers():
     sync_frozen_model(src, dst)
     for b_src, b_dst in zip(src.buffers(), dst.buffers()):
         assert torch.equal(b_src, b_dst)
+
+
+def test_channel_cign_cifar10_cond_channels_shapes_params_and_validation():
+    torch.manual_seed(0)
+    default_net = CIGNWithChannelConditioning(
+        data_channels=3, latent_dim=16, intermediate_dim=32, embedding_dim=8
+    )
+    assert default_net.discriminator.cond_channels == 1
+    assert default_net.generator.cond_channels == 1
+    assert default_net.discriminator.conv_1.in_channels == 4
+    assert default_net.generator.conv_1.in_channels == 33
+    assert default_net.generator.linear_1.out_features == 1
+
+    multi = CIGNWithChannelConditioning(
+        data_channels=3,
+        latent_dim=16,
+        intermediate_dim=32,
+        embedding_dim=8,
+        cond_channels=4,
+    ).eval()
+    assert multi.discriminator.conv_1.in_channels == 7
+    assert multi.discriminator.conv_5.in_channels == 16 * 8 + 4
+    assert multi.generator.conv_1.in_channels == 36
+    assert multi.generator.linear_1.out_features == 4
+    assert multi.generator.linear_5.out_features == 4 * 16 * 16
+
+    x = torch.randn(2, 3, 32, 32)
+    y = torch.tensor([0, 9])
+    out, out_y = multi(x, y)
+    assert out.shape == (2, 3, 32, 32)
+    assert torch.equal(out_y, y)
+    assert torch.all(out >= -1.0) and torch.all(out <= 1.0)
+
+    # Full CIFAR-10 k=32 config (ld=96, id=512, ed=32): ~18.5M params
+    full_k32 = CIGNWithChannelConditioning(
+        data_channels=3,
+        latent_dim=96,
+        intermediate_dim=512,
+        embedding_dim=32,
+        cond_channels=32,
+    )
+    n_params = sum(p.numel() for p in full_k32.parameters())
+    assert 18_000_000 < n_params < 19_200_000
+
+    for bad_k in (0, -2):
+        with pytest.raises(ValueError, match="cond_channels"):
+            CIGNWithChannelConditioning(latent_dim=8, intermediate_dim=16, cond_channels=bad_k)

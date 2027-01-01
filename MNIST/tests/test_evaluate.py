@@ -262,3 +262,29 @@ def test_evaluate_skip_fid_mode(tmp_path):
     )
     assert "overall_fid" not in results
     assert (tmp_path / "grid_only" / "vanilla_ign_grid_5x5.png").exists()
+
+
+def test_mnist_channel_cign_cond_channels_forward_and_cli():
+    defaults = eval_cli.argument_parser(["--ckpt", "dummy.ckpt"])
+    assert defaults.cond_channels == 1
+    parsed = eval_cli.argument_parser(
+        ["--ckpt", "dummy.ckpt", "-c", "channel", "--cond-channels", "4"]
+    )
+    assert parsed.cond_channels == 4
+
+    torch.manual_seed(0)
+    net = CIGNWithChannelConditioning(
+        data_channels=1,
+        latent_dim=8,
+        intermediate_dim=16,
+        embedding_dim=5,
+        cond_channels=4,
+    ).eval()
+    assert net.discriminator.conv_1.in_channels == 5
+    assert net.generator.conv_1.in_channels == 20
+    x = torch.randn(4, 1, 28, 28)
+    y = torch.tensor([0, 1, 2, 3])
+    out, out_y = net(x, y)
+    assert out.shape == (4, 1, 28, 28)
+    assert torch.equal(out_y, y)
+    assert torch.all(out >= -1.0) and torch.all(out <= 1.0)

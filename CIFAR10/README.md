@@ -15,7 +15,8 @@ pip install -r requirements.txt && pip install -e .
 - `configs/vanilla_ign.yaml`: Unconditional Vanilla IGN baseline (`ld=96, id=512, dropout=0.15, tight_noise.ratio_cap=1.5`, ~15.5M params, L1 loss).
 - `configs/vanilla_ign_l1_ssim.yaml`: Unconditional Vanilla IGN with `L1 + SSIM` on `loss.rec` only (`criterion=l1_ssim, ssim_weight=0.1, ssim_sigma=0.8` for a 7×7 window on 32×32 RGB) while `loss.idem_noise` and `loss.tight_noise` (`ratio_cap=1.5`) stay pure `l1`, per-epoch `val/fid_2048`, `patience=25`.
 - `configs/vanilla_ign_resnet.yaml`: Unconditional ResNet Vanilla IGN (`backbone=resnet, ld=96, id=32` → `4×4×32=512` spatial bottleneck without `Sigmoid`, BatchNorm2d + SiLU + bias-free Conv2d + Upsample+Conv2d, ~16.8M params, pure `l1`, per-epoch `val/fid_2048`, `patience=25`).
-- `configs/channel_cign.yaml`: Channel-conditioned CIGN (`ld=96, id=512, ed=32`, ~15.7M params).
+- `configs/channel_cign.yaml`: Channel-conditioned CIGN (`ld=96, id=512, ed=32, cond_channels=1`, ~15.7M params).
+- `configs/channel_cign_k32.yaml`: Multi-channel Channel-conditioned CIGN (`ld=96, id=512, ed=32, cond_channels=32`, ~18.5M params; controlled ablation expanding per-layer spatial conditioning from 1 to 32 channels).
 - `configs/filter_cign.yaml`: Filter-conditioned CIGN (`ld=96, id=512, ed=32`, ~2.8M params).
 
 All YAML fields are grouped into `seed`, `monitor` (`metric`, `mode`, `metric_every_n_epochs` — shared by `best.ckpt` and `early_stopping`), `model`, `loss`, `data`, `training`, `callbacks` (`sample_generation_every_n_epochs`), and `early_stopping` (`patience`, `min_delta`; `patience: 0` disables). Reference CIFAR-10 CIGN configs monitor `val/fid_2048` every epoch (`mode: min`, `metric_every_n_epochs: 1`, `patience: 25`, `num_mismatches: 3`, evaluated on 250 fixed-seed samples/class = 2,500 total). Training images also apply runtime `RandomHorizontalFlip(p=0.5)`.
@@ -32,8 +33,11 @@ PYTORCH_ENABLE_MPS_FALLBACK=1 python main.py --config configs/vanilla_ign_l1_ssi
 # Unconditional Vanilla IGN with ResNet 4x4 spatial bottleneck (pure L1)
 PYTORCH_ENABLE_MPS_FALLBACK=1 python main.py --config configs/vanilla_ign_resnet.yaml
 
-# Channel-conditioned CIGN
+# Channel-conditioned CIGN (k=1 baseline)
 PYTORCH_ENABLE_MPS_FALLBACK=1 python main.py --config configs/channel_cign.yaml
+
+# Channel-conditioned CIGN (k=32 conditioning channels per layer)
+PYTORCH_ENABLE_MPS_FALLBACK=1 python main.py --config configs/channel_cign_k32.yaml
 
 # Filter-conditioned CIGN
 PYTORCH_ENABLE_MPS_FALLBACK=1 python main.py --config configs/filter_cign.yaml

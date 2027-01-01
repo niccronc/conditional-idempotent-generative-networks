@@ -441,3 +441,60 @@ def test_evaluate_resnet_vanilla_ign_checkpoint_roundtrip(tmp_path):
     with Image.open(grid_path) as img:
         assert img.mode == "RGB"
         assert img.size == (5 * 32 + 6 * 2, 5 * 32 + 6 * 2)
+
+
+def test_evaluate_channel_cign_cond_channels_roundtrip(tmp_path):
+    pl.seed_everything(0)
+    device = torch.device("cpu")
+
+    defaults = eval_cli.argument_parser(["--ckpt", "dummy.ckpt"])
+    assert defaults.cond_channels == 1
+
+    parsed = eval_cli.argument_parser(
+        ["--ckpt", "dummy.ckpt", "-c", "channel", "--cond-channels", "32"]
+    )
+    assert parsed.cond_channels == 32
+
+    images = torch.rand(8, 3, 32, 32) * 2.0 - 1.0
+    labels = torch.arange(8) % 10
+    loader = DataLoader(TensorDataset(images, labels), batch_size=4)
+
+    prior = torch.distributions.Normal(torch.zeros(3, 32, 32), torch.ones(3, 32, 32))
+    net = CIGNWithChannelConditioning(
+        data_channels=3,
+        latent_dim=8,
+        intermediate_dim=16,
+        embedding_dim=4,
+        cond_channels=4,
+    )
+    module = IdempotentNetworkWithConditioning(
+        prior=prior, model=net, lr=1e-3, num_mismatches=1, image_shape=(3, 32, 32)
+    )
+
+    ckpt_path = tmp_path / "channel_k4.ckpt"
+    trainer = pl.Trainer(
+        accelerator="cpu",
+        devices=1,
+        max_steps=1,
+        limit_val_batches=0,
+        logger=False,
+        enable_checkpointing=False,
+        enable_model_summary=False,
+        enable_progress_bar=False,
+    )
+    trainer.fit(module, loader)
+    trainer.save_checkpoint(str(ckpt_path))
+
+    loaded = eval_cli.load_trained_module(
+        ckpt_path=ckpt_path,
+        conditioning="channel",
+        latent_dim=8,
+        intermediate_dim=16,
+        embedding_dim=4,
+        cond_channels=4,
+        device=device,
+    )
+    assert isinstance(loaded, IdempotentNetworkWithConditioning)
+    assert isinstance(loaded.model, CIGNWithChannelConditioning)
+    assert loaded.model.discriminator.cond_channels == 4
+    assert loaded.model.generator.cond_channels == 4
