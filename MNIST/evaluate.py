@@ -52,6 +52,12 @@ def argument_parser(argv: Optional[Sequence[str]] = None):
         "-ed", "--embedding-dim", type=int, default=5, help="Label embedding dimension (CIGN)"
     )
     parser.add_argument(
+        "--cond-channels",
+        type=int,
+        default=1,
+        help="Number of spatial conditioning channels per layer (Channel CIGN, default: 1)",
+    )
+    parser.add_argument(
         "--dropout",
         type=float,
         default=0.15,
@@ -106,6 +112,7 @@ def load_trained_module(
     dropout: float = 0.15,
     num_classes: int = 10,
     device: Optional[torch.device] = None,
+    cond_channels: int = 1,
 ):
     """Load a trained Vanilla IGN or CIGN Lightning checkpoint onto ``device``."""
     target_device = resolve_device("auto") if device is None else device
@@ -141,6 +148,7 @@ def load_trained_module(
                 embedding_dim=embedding_dim,
                 dropout_prob=dropout,
                 num_classes=num_classes,
+                cond_channels=cond_channels,
             )
         module = IdempotentNetworkWithConditioning.load_from_checkpoint(
             str(ckpt_path),
@@ -375,6 +383,7 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
         dropout=args.dropout,
         num_classes=args.num_classes,
         device=device,
+        cond_channels=args.cond_channels,
     )
 
     val_dataset = None

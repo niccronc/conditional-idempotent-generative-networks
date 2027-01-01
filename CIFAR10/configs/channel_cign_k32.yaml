@@ -1,0 +1,54 @@
+seed: 0
+
+monitor:
+  metric: val/fid_2048
+  mode: min
+  metric_every_n_epochs: 1
+
+model:
+  conditioning: channel
+  cond_channels: 32
+  latent_dim: 96
+  intermediate_dim: 512
+  embedding_dim: 32
+  dropout: 0.15
+
+loss:
+  num_mismatches: 3
+  rec:
+    weight: 20.0
+    criterion: l1
+  idem_noise:
+    weight: 20.0
+    criterion: l1
+  tight_noise:
+    weight: 2.5
+    criterion: l1
+    ratio_cap: 1.5
+  idem_mismatch:
+    weight: 3.0
+    criterion: l1
+  tight_mismatch:
+    weight: 1.0
+    criterion: l1
+    ratio_cap: 1.5
+
+data:
+  data_root: cifar10
+  download: true
+  batch_size: 128
+  num_workers: 4
+  noise_std: 0.0
+
+training:
+  learning_rate: 1.0e-4
+  num_epochs: 100
+  precision: auto
+  out_dir: "."
+
+callbacks:
+  sample_generation_every_n_epochs: 5
+
+early_stopping:
+  patience: 25
+  min_delta: 0.0

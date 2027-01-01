@@ -1,5 +1,6 @@
 """Unit tests for CIFAR-10 picklable transforms, CLI defaults/overrides, and trainer setup."""
 
+from pathlib import Path
 import pickle
 
 import numpy as np
@@ -154,6 +155,29 @@ def test_initialize_model_resnet_vanilla_ign():
     assert isinstance(module.model, ResNetVanillaIGN)
     assert module.image_shape == (3, 32, 32)
     assert module.tightness_loss_ratio_cap == pytest.approx(1.5)
+
+
+def test_initialize_model_channel_cign_cond_channels_and_k32_yaml():
+    k32_yaml = (
+        Path(__file__).resolve().parents[1] / "configs" / "channel_cign_k32.yaml"
+    )
+    cfg = load_train_config(k32_yaml, default_cifar10_config())
+    assert cfg.conditioning == "channel"
+    assert cfg.cond_channels == 32
+    assert cfg.latent_dim == 96
+    assert cfg.intermediate_dim == 512
+    assert cfg.embedding_dim == 32
+
+    small_cfg = default_cifar10_config(conditioning="channel")
+    small_cfg.latent_dim = 8
+    small_cfg.intermediate_dim = 16
+    small_cfg.embedding_dim = 4
+    small_cfg.cond_channels = 4
+    module = cifar_main.initialize_model(small_cfg)
+    assert isinstance(module, IdempotentNetworkWithConditioning)
+    assert isinstance(module.model, CIGNWithChannelConditioning)
+    assert module.model.discriminator.cond_channels == 4
+    assert module.model.generator.cond_channels == 4
 
 
 def test_build_trainer_configures_static_checkpoint_and_rgb_sample_grid(tmp_path):
